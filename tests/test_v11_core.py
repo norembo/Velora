@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sdk", "python"))
-from vap import TaskBoard, make, validate
+from vap import TaskBoard, make, sign, validate, verify_signature
 
 
 class V11CoreTests(unittest.TestCase):
@@ -40,6 +40,14 @@ class V11CoreTests(unittest.TestCase):
         msg = make("result.verify", "agent.a", "agent.b",
                    task={"id": "t-verify", "action": "test"}, verified="no")
         self.assertTrue(any("boolean verified" in e for e in validate(msg)))
+
+    def test_hmac_signature_detects_tampering(self):
+        msg = make("message.send", "agent.a", "agent.b", body={"text": "hello"})
+        signed = sign(msg, "test-shared-secret")
+        self.assertTrue(verify_signature(signed, "test-shared-secret"))
+        self.assertFalse(verify_signature({**signed, "to": "agent.attacker"},
+                                          "test-shared-secret"))
+        self.assertFalse(verify_signature(signed, "wrong-secret"))
 
     def test_task_verification_failure_is_recorded(self):
         board = TaskBoard()
