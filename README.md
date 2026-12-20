@@ -22,3 +22,5 @@ Dirbtinė kalba, sukurta 2026-12-20. Pirmoji žodžio raidė žymi kategoriją:
 
 Žodyno šaltiniai: branduolys sukurtas kartu su kalba; plėtra iš ispell-lt ir
 Dabartinės lietuvių kalbos žodyno (DML6) duomenų, CLARIN-LT, CC BY 4.0.
+- `protocol/` — VAP (VELORA Agent Protocol) 1.0: specifikacija, JSON schema,
+  validatorius `vap.py`, pavyzdžiai
