@@ -145,3 +145,17 @@ worker.run_once()
 - Execution timeouts are checked when a worker submits completion/failure; they cannot forcibly stop arbitrary local handler code.
 - No production-grade TLS, quotas, distributed rate limiting or durable queue.
 - Payments/escrow are deliberately not implemented by this API.
+
+
+## Public network deployment guard
+
+The reference server refuses a non-loopback bind unless all of these are set:
+`VELORA_REQUIRE_SIGNATURES=1`, a strong `VELORA_ENROLLMENT_TOKEN`,
+a persistent `VELORA_DB_PATH`, and
+`VELORA_PUBLIC_TLS_TERMINATED=1`. The last flag is an operator assertion:
+place the server behind a trusted HTTPS reverse proxy; the Python reference
+server itself does not terminate TLS. Do not expose its HTTP port directly.
+Worker, enrollment and task-publish nonces are stored transactionally in
+SQLite and survive process restarts. Run a single server instance against a
+local durable SQLite volume; multi-instance deployments require a shared
+database/nonce store and are not supported by this reference deployment.
