@@ -134,6 +134,12 @@ class SQLiteStore:
         return [a for a in agents if (not capability or capability in a.get("capabilities", [])) and (not availability or a.get("availability") == availability)]
 
     def create_task(self, task):
+        max_retries = task.get("max_retries", 3)
+        timeout_seconds = task.get("timeout_seconds", 300)
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or not 0 <= max_retries <= 20:
+            raise ValueError("max_retries must be between 0 and 20")
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= 86400:
+            raise ValueError("timeout_seconds must be between 1 and 86400")
         now = _now()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -264,6 +270,7 @@ class SQLiteStore:
                     status = "retrying" if row["attempts"] < row["max_retries"] else "expired"
                     self._conn.execute("UPDATE tasks SET status=?,assigned_worker=NULL,lease_until=NULL,updated_at=? WHERE id=?", (status, now, row["id"]))
                     self._conn.execute("INSERT INTO task_events(task_id,old_status,new_status,actor,created_at) VALUES(?,?,?,?,?)", (row["id"], row["status"], status, "system", now))
+                    self._conn.execute("UPDATE executions SET finished_at=?,status=? WHERE task_id=? AND finished_at IS NULL", (now, status, row["id"]))
                     recovered.append(row["id"])
                 self._conn.commit()
             except Exception:
