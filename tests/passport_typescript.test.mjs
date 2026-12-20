@@ -27,6 +27,9 @@ assert.equal(delivered.length, 1);
 await assert.rejects(() => secureBus.sendAsync(
   make("message.send", "agent.a", "agent.b")), /invalid or missing Ed25519/);
 registry.revokeKey("agent.a");
+assert.throws(() => registry.register({ id: "agent.a", name: "A",
+  version: "1.0", capabilities: [], protocol_versions: ["1.0"],
+  public_key: publicPem, status: "active" }), /agent_suspended/);
 await assert.rejects(() => secureBus.sendAsync(secureMsg),
   /sender is not active/);
 \nconst ledger = Ledger.genesis("2026-12-20T00:00:00Z");
