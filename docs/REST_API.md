@@ -17,12 +17,24 @@ migrations and transactional task claiming. Tests may explicitly use
 `:memory:`. A repository interface keeps a future PostgreSQL adapter separate
 from business logic.
 
-For signed-message enforcement:
+For signed-message enforcement and controlled agent enrollment:
 
 ```bash
 pip install cryptography
-VELORA_REQUIRE_SIGNATURES=1 python server/rest.py
+export VELORA_REQUIRE_SIGNATURES=1
+export VELORA_ENROLLMENT_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+python server/rest.py
 ```
+
+When signature enforcement is enabled, both `POST /v1/agents` and
+`POST /v1/workers` require an out-of-band enrollment token in the
+`Authorization: Bearer …` header and a signed `agent.register` envelope.
+The envelope must be signed by the private key matching the submitted
+Ed25519 public key, identify the same agent document, include a fresh
+timestamp (±5 minutes) and a unique nonce, and target `agent.velora`.
+The token is an administrator-issued shared invite secret: deliver it
+privately, rotate it if exposed, and never put it in URLs or request bodies.
+Use HTTPS/TLS at the reverse proxy; this reference server does not terminate TLS.
 
 In enforcement mode, `POST /v1/messages` requires a valid Ed25519-signed VAP
 message. `POST /v1/tasks` additionally requires a signed `task.publish`
@@ -110,7 +122,7 @@ worker.run_once()
   not implemented.
 - Lease recovery is exposed by `SQLiteStore.recover_expired()` and should be
   scheduled by the deployment process.
-- No admin enrollment/authentication or proof-of-possession flow for initial agent registration yet. Worker public-key enrollment must use a trusted private channel; do not expose registration publicly.
+- Enrollment now requires a configured shared invite token and Ed25519 proof-of-possession when signature enforcement is enabled. This is a bootstrap control, not a full admin identity/role system; distribute and rotate the token out of band.
 - Worker replay protection is process-local; distributed deployments need shared nonce storage.
 - Execution timeouts are checked when a worker submits completion/failure; they cannot forcibly stop arbitrary local handler code.
 - No production-grade TLS, quotas, distributed rate limiting or durable queue.
