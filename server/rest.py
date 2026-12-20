@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""VELORA VAP REST reference server. Python standard library only."""
+import json
+import os
+import re
+import threading
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+from vap import Bus, Registry, validate_agent, validate
+
+
+class VAPApplication:
+    def __init__(self, require_signatures=None):
+        self.registry = Registry()
+        self.bus = Bus(self.registry, require_signatures=(
+            os.getenv("VELORA_REQUIRE_SIGNATURES", "0") == "1"
+            if require_signatures is None else require_signatures))
+        self.tasks = {}
+        self.lock = threading.RLock()
+
+    def dispatch(self, method, path, query, payload):
+        if path == "/health" and method == "GET":
+            return 200, {"ok": True, "service": "velora-vap", "version": "1.1"}
+
+        if path == "/v1/agents" and method == "POST":
+            agent = payload.get("agent", payload)
+            errors = validate_agent(agent)
+            if errors:
+                return 400, {"error": "invalid_input", "details": errors}
+            with self.lock:
+                try:
+                    self.registry.register(agent)
+                except ValueError as exc:
+                    return 409, {"error": "registration_rejected", "message": str(exc)}
+            return 201, {"agent": self._public_agent(agent)}
+
+        if path == "/v1/agents" and method == "GET":
+            params = query
+            capability = params.get("capability", [None])[0]
+            availability = params.get("availability", [None])[0]
+            return 200, {"agents": [self._public_agent(a) for a in
+                self.registry.discover(capability, availability)]}
+
+        if path.startswith("/v1/agents/") and method == "GET":
+            agent_id = path[len("/v1/agents/"):]
+            agent = self.registry.agents.get(agent_id)
+            if not agent or agent.get("status") == "suspended":
+                return 404, {"error": "not_found"}
+            return 200, {"agent": self._public_agent(agent)}
+
+        if path == "/v1/tasks" and method == "POST":
+            task = dict(payload.get("task", payload))
+            creator = task.get("created_by")
+            if not creator or creator not in self.registry.agents:
+                return 403, {"error": "forbidden", "message": "created_by must be a registered agent"}
+            if self.registry.agents[creator].get("status", "active") != "active":
+                return 403, {"error": "unauthorized", "message": "creator is not active"}
+            if not task.get("action"):
+                return 400, {"error": "invalid_input", "message": "task.action is required"}
+            if task.get("assigned_agent"):
+                assigned = self.registry.agents.get(task["assigned_agent"])
+                if not assigned or assigned.get("status", "active") != "active":
+                    return 400, {"error": "invalid_input", "message": "assigned_agent is not active"}
+            task_id = task.get("id") or "task-" + uuid.uuid4().hex[:16]
+            if task_id in self.tasks:
+                return 409, {"error": "conflict", "message": "task id already exists"}
+            task.update({"id": task_id, "created_by": creator, "status": "published"})
+            with self.lock:
+                self.tasks[task_id] = task
+            return 201, {"task": task}
+
+        if path == "/v1/tasks" and method == "GET":
+            status = query.get("status", [None])[0]
+            items = [t for t in self.tasks.values() if not status or t.get("status") == status]
+            return 200, {"tasks": items, "count": len(items)}
+
+        if path.startswith("/v1/tasks/") and method == "GET":
+            task_id = path[len("/v1/tasks/"):]
+            task = self.tasks.get(task_id)
+            return (200, {"task": task}) if task else (404, {"error": "not_found"})
+
+        if path == "/v1/messages" and method == "POST":
+            msg = payload.get("message", payload)
+            errors = validate(msg)
+            if errors:
+                return 400, {"error": "invalid_input", "details": errors}
+            sender = self.registry.agents.get(msg.get("from"))
+            if not sender or sender.get("status", "active") != "active":
+                return 401, {"error": "unauthorized", "message": "sender is not active"}
+            if msg.get("to") not in self.registry.agents:
+                return 404, {"error": "not_found", "message": "recipient is not registered"}
+            try:
+                result = self.bus.send(msg)
+            except ValueError as exc:
+                reason = str(exc)
+                code = "unauthorized" if "unauthorized" in reason else (
+                    "replay_detected" if "replay_detected" in reason else "invalid_input")
+                return 401 if code == "unauthorized" else 400, {"error": code, "message": reason}
+            return 202, {"accepted": True, "result": result}
+
+        return 404, {"error": "not_found", "message": "route not found"}
+
+    @staticmethod
+    def _public_agent(agent):
+        # Never expose private credentials or internal runtime state.
+        return {k: v for k, v in agent.items()
+                if k not in ("private_key", "secret", "token")}
+
+
+def make_handler(app):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "VELORA-VAP/1.1"
+
+        def _write(self, status, body):
+            raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            status, body = app.dispatch("GET", parsed.path, parse_qs(parsed.query), {})
+            self._write(status, body)
+
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return self._write(400, {"error": "invalid_input"})
+            if length <= 0 or length > 1_048_576:
+                return self._write(413, {"error": "payload_too_large_or_empty"})
+            try:
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("JSON body must be an object")
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+                return self._write(400, {"error": "invalid_json", "message": str(exc)})
+            status, body = app.dispatch("POST", parsed.path, parse_qs(parsed.query), payload)
+            self._write(status, body)
+
+        def log_message(self, fmt, *args):
+            # Avoid writing request bodies or sensitive values to logs.
+            super().log_message(fmt, *args)
+
+    return Handler
+
+
+def create_server(host="127.0.0.1", port=8787, app=None):
+    application = app or VAPApplication()
+    return ThreadingHTTPServer((host, int(port)), make_handler(application))
+
+
+if __name__ == "__main__":
+    host = os.getenv("VELORA_HOST", "127.0.0.1")
+    port = int(os.getenv("VELORA_PORT", "8787"))
+    server = create_server(host, port)
+    print(f"VELORA VAP REST listening on http://{host}:{port}")
+    print(f"Ed25519 enforcement: {'ON' if server.RequestHandlerClass.__name__ and os.getenv('VELORA_REQUIRE_SIGNATURES') == '1' else 'OFF'}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
