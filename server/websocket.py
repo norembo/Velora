@@ -51,11 +51,14 @@ def _verify_challenge_response(app, agent_id, challenge, envelope):
     agent = app.registry.agents.get(agent_id)
     if not agent or agent.get("status", "active") != "active":
         return False
+    body = envelope.get("body")
+    if not isinstance(body, dict):
+        return False
     if (envelope.get("protocol") != "VAP"
             or envelope.get("type") != "message.send"
             or envelope.get("from") != agent_id
             or envelope.get("to") != "agent.velora"
-            or (envelope.get("body") or {}).get("websocket_challenge") != challenge
+            or body.get("websocket_challenge") != challenge
             or envelope.get("signature_algorithm") != "ed25519"):
         return False
     try:
@@ -97,8 +100,9 @@ async def websocket_handler(socket, app):
     if not _verify_challenge_response(app, agent_id, challenge, proof):
         await socket.close(code=1008, reason="authentication failed")
         return
-    requested = (proof.get("body") or {}).get("capabilities", [])
-    peer_capabilities = set(requested) if isinstance(requested, list) else set()
+    requested = proof["body"].get("capabilities", [])
+    peer_capabilities = {item for item in requested
+                         if isinstance(item, str)} if isinstance(requested, list) else set()
     use_compact = COMPACT_CAPABILITY in peer_capabilities
 
     outgoing = asyncio.Queue(maxsize=256)
