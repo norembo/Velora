@@ -230,7 +230,10 @@ class VAPApplication:
             task_id = path[len("/v1/tasks/"):-len("/cancel")]
             task = self.store.get_task(task_id)
             if not task: return 404, {"error": "not_found"}
-            if payload.get("actor") not in (task.get("created_by"), task.get("assigned_worker")):
+            actor = payload.get("actor")
+            if self.bus.require_signatures and not self._authenticate_worker(actor, payload, "task.cancel", ("task_id", "actor"), require_worker=False):
+                return 401, {"error": "unauthorized", "message": "valid actor signature required"}
+            if actor not in (task.get("created_by"), task.get("assigned_worker")):
                 return 403, {"error": "forbidden"}
             try:
                 task = self.store.cancel_task(task_id, payload.get("actor"))
