@@ -37,4 +37,4 @@ kalba; plėtra ispell-lt ir DML6/CLARIN-LT (CC BY 4.0).
 
 ## Autorius
 
-Jonas Edvinas Kaminskas ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).
+Jonas Edvinas K. ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).

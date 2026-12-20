@@ -1,6 +1,6 @@
 # Autorius
 
-**Jonas Edvinas Kaminskas** — projekto kūrėjas ir prižiūrėtojas.
+**Jonas Edvinas K.** — projekto kūrėjas ir prižiūrėtojas.
 
 - GitHub: [@norembo](https://github.com/norembo)
 - El. paštas: thinker-holdups-6n@icloud.com
