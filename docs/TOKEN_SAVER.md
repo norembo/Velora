@@ -81,3 +81,16 @@ python benchmarks/token_saver.py
 The script compares the exact same sample payloads with `cl100k_base`.
 It reports bytes and token counts separately. Results depend on the tokenizer
 and corpus; do not extrapolate two samples into a production savings claim.
+
+## Transport adapter (Python)
+
+`TokenSaverTransport` provides a per-peer, transport-agnostic adapter.
+Unknown peers default to JSON. Call `set_peer_capabilities(peer_id, caps)`
+only after the peer's capabilities have been authenticated. Then call
+`pack(peer_id, unsigned_application_payload)` and send both returned fields
+(`encoding` and `data`) as transport metadata. The receiver calls
+`TokenSaverTransport.unpack(packet)`.
+
+This adapter does not modify the VAP Bus or WebSocket implementation, and it
+must not be given a signed envelope. A network transport still needs to carry
+the encoding label and authenticate capability negotiation.
