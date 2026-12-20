@@ -9,10 +9,16 @@
 - [x] Governance, versioning, security, CLAUDI integracijos architektūra
 
 ## 1.1
-- [ ] HTTP REST reference serveris (registry + task board)
+- [x] Python / TypeScript pagrindinės validacijos suderinimas
+- [x] Kriptografiškai saugūs message_id ir nonce generatoriai
+- [x] Užduočių būsenų mašina abiejuose SDK ir monotoniškas progress
+- [x] HMAC-SHA256 sign / verify pagalbininkai abiejuose SDK
+- [x] Regresiniai testai ir GitHub Actions CI workflow
+- [ ] Parašų privalomumo enforcement transporto / serverio sluoksnyje
 - [ ] Ed25519 parašų patikrinimas SDK
+- [ ] HTTP REST reference serveris (registry + task board)
 - [ ] WebSocket transportas
-- [ ] Compliance testų rinkinys trečiosioms šalims
+- [ ] Pilnas compliance testų rinkinys trečiosioms šalims
 
 ## 1.2
 - [ ] Webhook pristatymas su retry ir parašu
