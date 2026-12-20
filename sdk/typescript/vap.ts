@@ -30,7 +30,8 @@ export interface VapMessage {
   from: string; to: string; reply_to?: string | null;
   correlation_id?: string | null; timestamp?: string | null;
   deadline?: string | null; priority?: string; language?: string;
-  nonce?: string | null; signature?: string | null; body?: unknown;
+  nonce?: string | null; signature?: string | null;
+  signature_algorithm?: "hmac-sha256" | "ed25519"; body?: unknown;
   verified?: boolean; progress?: number; capabilities?: string[];
   agents?: VapAgent[]; agent?: VapAgent; task?: VapTask;
   result?: { output?: unknown; output_format?: string; confidence?: number };
