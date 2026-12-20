@@ -44,9 +44,7 @@ mean/median and round-trip correctness in benchmark reports.
 
 ## Current scope
 
-This first increment provides the codec, SHA-256 context cache interface and
-transport compression helper. It does not yet implement distributed context
-storage, automatic delta generation, batching, or production token benchmarks.
+This increment provides the codec, SHA-256 context cache interface, delta and batching helpers, plus explicit peer capability negotiation and a size-based compact/JSON fallback. It remains opt-in and does not modify the VAP Bus or WebSocket transport automatically. Distributed context storage and production token benchmarks are not implemented.
 
 ## Delta and batching
 
@@ -56,8 +54,20 @@ base; the caller must request the full state instead. This intentionally avoids
 guessing when peers are out of sync. `batch_messages` groups ordered message
 objects into bounded batches without dropping or reordering them.
 
-These helpers are building blocks only: distributed cache synchronization,
-retention, authorization and network-level negotiation remain deployment work.
+These helpers are building blocks only: distributed cache synchronization, retention, authorization and wiring negotiation into a live network transport remain deployment work.
+
+## Peer negotiation and safe fallback
+
+`negotiate_encoding(local_capabilities, peer_capabilities)` selects compact
+encoding only when both peers advertise `velora-compact-v1`; otherwise it
+returns `json`. `encode_for_peer(payload, peer_capabilities)` additionally
+checks whether compact JSON is at least the configured number of bytes smaller
+(default 8) before selecting it. The returned `encoding` label must travel as
+transport metadata. The receiver uses `decode_from_transport(encoding, data)`.
+
+These functions accept unsigned application payloads only. Do not pass a
+signed VAP envelope through the codec: signatures cover the canonical original
+message. Legacy peers continue receiving ordinary JSON.
 
 ## Reproducible benchmark
 
