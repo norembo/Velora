@@ -8,9 +8,9 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable
 
 try:
-    from .token_saver import encode_for_peer, decode_from_transport
+    from .token_saver import encode_for_peer, decode_from_transport, canonical_json
 except ImportError:  # direct SDK module import
-    from token_saver import encode_for_peer, decode_from_transport
+    from token_saver import encode_for_peer, decode_from_transport, canonical_json
 
 COMPACT_CAPABILITY = "velora-compact-v1"
 
@@ -36,13 +36,7 @@ class TokenSaverTransport:
         peer = self._peer_capabilities.get(peer_id, {"json"})
         shared = self.local_capabilities.intersection(peer)
         if COMPACT_CAPABILITY not in shared:
-            from json import dumps
-            from .token_saver import canonical_json
-            try:
-                data = canonical_json(payload)
-            except ImportError:
-                data = dumps(payload, ensure_ascii=False, sort_keys=True,
-                             separators=(",", ":")).encode("utf-8")
+            data = canonical_json(payload)
             return {"encoding": "json", "data": data}
         return encode_for_peer(payload, [COMPACT_CAPABILITY],
                                min_savings_bytes=min_savings_bytes)
