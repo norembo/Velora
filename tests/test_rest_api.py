@@ -9,7 +9,8 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "sdk", "python"))
 sys.path.insert(0, os.path.join(ROOT, "server"))
-from rest import VAPApplication, create_server\nfrom vap import make, sign_ed25519
+from rest import VAPApplication, create_server
+from vap import make, sign_ed25519
 
 
 class RestApiTests(unittest.TestCase):
@@ -77,6 +78,42 @@ class RestApiTests(unittest.TestCase):
         status, body = self.request("GET", "/not-a-route")
         self.assertEqual(status, 404)
         self.assertEqual(body["error"], "not_found")
+
+
+class SecureTaskPublishTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+        cls.private = Ed25519PrivateKey.generate()
+        cls.private_pem = cls.private.private_bytes(serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+        cls.public_pem = cls.private.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+    def setUp(self):
+        self.app = VAPApplication(require_signatures=True)
+        self.app.registry.register({"id":"agent.secure_owner","name":"Owner",
+            "version":"1.0.0","capabilities":[],"protocol_versions":["1.0"],
+            "public_key":self.public_pem,"status":"active"})
+
+    def test_unsigned_task_publish_rejected(self):
+        task = {"id":"task-secure-1","action":"summarize",
+                "created_by":"agent.secure_owner"}
+        status, body = self.app.dispatch("POST", "/v1/tasks", {}, {"task":task})
+        self.assertEqual(status, 401)
+        self.assertEqual(body["error"], "unauthorized")
+
+    def test_signed_task_publish_accepted(self):
+        task = {"id":"task-secure-2","action":"summarize",
+                "created_by":"agent.secure_owner"}
+        envelope = sign_ed25519(make("task.publish", "agent.secure_owner",
+            "agent.secure_owner", task=task), self.private_pem)
+        status, body = self.app.dispatch("POST", "/v1/tasks", {},
+            {"task":task, "message":envelope})
+        self.assertEqual(status, 201)
+        self.assertEqual(body["task"]["id"], task["id"])
 
 
 if __name__ == "__main__":
