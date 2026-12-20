@@ -105,10 +105,19 @@ class WorkerTests(unittest.TestCase):
         key = Ed25519PrivateKey.generate()
         private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        from datetime import datetime, timezone
         app = VAPApplication(require_signatures=True)
+        app.enrollment_token = "test-enrollment-token"
         worker_doc = agent("agent.secure_worker", True)
         worker_doc["public_key"] = public
-        status, _ = app.dispatch("POST", "/v1/workers", {}, {"worker": worker_doc})
+        stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        registration = sign_ed25519({"protocol":"VAP","version":"1.0",
+            "message_id":"msg-worker-enroll","type":"agent.register",
+            "from":"agent.secure_worker","to":"agent.velora","nonce":"worker-enroll-1",
+            "timestamp":stamp,"agent":worker_doc}, private)
+        status, _ = app.dispatch("POST", "/v1/workers", {},
+            {"worker":worker_doc, "message":registration},
+            {"Authorization":"Bearer test-enrollment-token"})
         self.assertEqual(status, 201)
         unsigned = {"worker_id": "agent.secure_worker", "action": "translate", "lease_seconds": 30}
         status, _ = app.dispatch("POST", "/v1/tasks/claim", {}, unsigned)
