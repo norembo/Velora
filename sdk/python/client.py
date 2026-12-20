@@ -4,7 +4,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from vap import make, make_agent_registration, sign_ed25519
+try:
+    from .vap import make, make_agent_registration, sign_ed25519
+except ImportError:  # support PYTHONPATH=sdk/python
+    from vap import make, make_agent_registration, sign_ed25519
 
 
 class VAPClient:
