@@ -15,7 +15,7 @@
 - [x] HMAC-SHA256 sign / verify pagalbininkai abiejuose SDK
 - [x] Regresiniai testai ir GitHub Actions CI workflow
 - [ ] Parašų privalomumo enforcement transporto / serverio sluoksnyje
-- [ ] Ed25519 parašų patikrinimas SDK
+- [x] Ed25519 sign / verify SDK (Python + WebCrypto TypeScript)
 - [ ] HTTP REST reference serveris (registry + task board)
 - [ ] WebSocket transportas
 - [ ] Pilnas compliance testų rinkinys trečiosioms šalims
