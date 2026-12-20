@@ -20,7 +20,7 @@ from storage import SQLiteStore
 
 class VAPApplication:
     def __init__(self, require_signatures=None, db_path=None, store=None):
-        db_path = db_path or os.getenv("VELORA_DB_PATH", "data/velora.sqlite3")
+        db_path = db_path if db_path is not None else os.getenv("VELORA_DB_PATH", ":memory:")
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self.store = store or SQLiteStore(db_path)
@@ -316,7 +316,7 @@ def create_server(host="127.0.0.1", port=8787, app=None):
 if __name__ == "__main__":
     host = os.getenv("VELORA_HOST", "127.0.0.1")
     port = int(os.getenv("VELORA_PORT", "8787"))
-    app = VAPApplication()
+    app = VAPApplication(db_path=os.getenv("VELORA_DB_PATH", "data/velora.sqlite3"))
     server = create_server(host, port, app)
     print(f"VELORA VAP REST listening on http://{host}:{port}")
     print(f"Ed25519 enforcement: {'ON' if app.bus.require_signatures else 'OFF'}")
