@@ -267,11 +267,10 @@ class TaskBoard:
         if msg["type"] == "task.progress":
             progress = msg.get("progress")
             previous = record.get("progress", 0)
-            if progress is None:
-                raise ValueError("task.progress reikia progress")
-            if progress < previous:
-                raise ValueError("invalid_input: progress negali mažėti")
-            record["progress"] = progress
+            if progress is not None:
+                if progress < previous:
+                    raise ValueError("invalid_input: progress negali mažėti")
+                record["progress"] = progress
         next_status = allowed[current]
         if msg["type"] == "result.verify" and (msg.get("verified") is False):
             next_status = "verification_failed"

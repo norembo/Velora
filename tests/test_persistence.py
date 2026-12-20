@@ -1,0 +1,94 @@
+import os
+import sys
+import tempfile
+import threading
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(ROOT, "server"))
+from storage import SQLiteStore
+from rest import VAPApplication
+from worker import Worker
+
+
+def agent(agent_id, worker=False):
+    return {"id": agent_id, "name": agent_id, "version": "1.1.0",
+            "capabilities": ["translate"], "protocol_versions": ["1.0"],
+            "public_key": None, "status": "active", "availability": "online",
+            "trust_level": "unverified", "worker": worker}
+
+
+class PersistenceTests(unittest.TestCase):
+    def test_persists_agents_and_tasks_after_restart(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "velora.db")
+            first = VAPApplication(db_path=path)
+            first.dispatch("POST", "/v1/agents", {}, agent("agent.owner"))
+            status, body = first.dispatch("POST", "/v1/tasks", {}, {"task": {"id": "t1", "action": "translate", "created_by": "agent.owner"}})
+            self.assertEqual(status, 201)
+            first.close()
+            second = VAPApplication(db_path=path)
+            self.assertEqual(second.store.get_task("t1")["status"], "published")
+            self.assertIsNotNone(second.store.get_agent("agent.owner"))
+            second.close()
+
+    def test_only_one_concurrent_claim_succeeds(self):
+        store = SQLiteStore()
+        store.register_agent(agent("agent.owner"))
+        store.register_agent(agent("agent.w1", True))
+        store.register_agent(agent("agent.w2", True))
+        store.create_task({"id": "t1", "action": "translate", "created_by": "agent.owner"})
+        results = []
+        def claim(worker_id): results.append(store.claim_task(worker_id, "translate"))
+        threads = [threading.Thread(target=claim, args=(x,)) for x in ("agent.w1", "agent.w2")]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        self.assertEqual(sum(r is not None for r in results), 1)
+
+    def test_lease_recovery_and_retry_limit(self):
+        store = SQLiteStore()
+        store.register_agent(agent("agent.owner"))
+        store.create_task({"id": "t1", "action": "translate", "created_by": "agent.owner", "max_retries": 1})
+        task = store.claim_task("agent.w1", "translate", lease_seconds=-1)
+        self.assertIsNotNone(task)
+        self.assertEqual(store.recover_expired(), ["t1"])
+        self.assertEqual(store.get_task("t1")["status"], "expired")
+
+    def test_messages_are_persisted(self):
+        store = SQLiteStore()
+        store.record_message({"message_id": "m1", "from": "agent.a",
+                              "to": "agent.b", "type": "message.send"})
+        row = store._conn.execute("SELECT message_id FROM messages WHERE message_id='m1'").fetchone()
+        self.assertEqual(row["message_id"], "m1")
+
+
+class WorkerTests(unittest.TestCase):
+    def test_worker_executes_only_registered_handler(self):
+        app = VAPApplication()
+        app.dispatch("POST", "/v1/agents", {}, agent("agent.owner"))
+        app.dispatch("POST", "/v1/tasks", {}, {"task": {"id": "t1", "action": "translate", "created_by": "agent.owner"}})
+        worker = Worker(app, "agent.worker", "Worker", ["translate"], {"translate": lambda task: "done"})
+        worker.register()
+        worker.run_once()
+        self.assertEqual(app.store.get_task("t1")["status"], "completed")
+
+    def test_unauthorized_completion_rejected(self):
+        app = VAPApplication()
+        app.dispatch("POST", "/v1/agents", {}, agent("agent.owner"))
+        app.dispatch("POST", "/v1/tasks", {}, {"task": {"id": "t1", "action": "translate", "created_by": "agent.owner"}})
+        worker = Worker(app, "agent.worker", "Worker", ["translate"], {"translate": lambda task: "done"})
+        worker.register(); worker.run_once()
+        status, _ = app.dispatch("POST", "/v1/tasks/t1/complete", {}, {"worker_id": "agent.attacker", "result": "bad"})
+        self.assertEqual(status, 403)
+
+    def test_heartbeat_requires_registered_worker(self):
+        app = VAPApplication()
+        app.dispatch("POST", "/v1/agents", {}, agent("agent.owner"))
+        status, _ = app.dispatch("POST", "/v1/workers/agent.owner/heartbeat", {}, {})
+        self.assertEqual(status, 403)
+        status, _ = app.dispatch("POST", "/v1/tasks/claim", {}, {"worker_id": "agent.owner"})
+        self.assertEqual(status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

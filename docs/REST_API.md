@@ -10,10 +10,11 @@ internet exposure.
 python server/rest.py
 ```
 
-Defaults: `127.0.0.1:8787`. Configure with `VELORA_HOST` and `VELORA_PORT`.
-The server keeps agents, tasks, replay state and message handlers in memory;
-restarting it clears them. It does not yet provide durable storage or a worker
-process manager.
+Defaults: `127.0.0.1:8787`. Configure with `VELORA_HOST`, `VELORA_PORT` and
+`VELORA_DB_PATH` (default `:memory:`; use a file path for persistence). SQLite
+uses WAL mode, full synchronous writes, migrations and transactional task
+claiming. A repository interface keeps a future PostgreSQL adapter separate
+from business logic.
 
 For signed-message enforcement:
 
@@ -45,6 +46,14 @@ authorization policies and production rate limiting are also deployment work.
 | POST | `/v1/tasks` | Publish a task |
 | GET | `/v1/tasks` | List tasks; optional `status` |
 | GET | `/v1/tasks/{task_id}` | Read a task |
+| POST | `/v1/workers` | Register a worker and capabilities |
+| POST | `/v1/workers/{worker_id}/heartbeat` | Renew worker/task lease |
+| POST | `/v1/tasks/claim` | Atomically claim one compatible task |
+| POST | `/v1/tasks/{task_id}/complete` | Submit a result owned by the worker |
+| POST | `/v1/tasks/{task_id}/fail` | Report failure; retry until limit |
+| POST | `/v1/tasks/{task_id}/cancel` | Cancel by creator or assigned worker |
+| GET | `/v1/tasks/{task_id}/history` | Read append-only status history |
+| GET | `/v1/agents/{agent_id}/tasks` | Read agent task history |
 | POST | `/v1/messages` | Validate and deliver a VAP message |
 
 All request and response bodies are JSON. Request bodies are limited to 1 MiB.
@@ -74,11 +83,28 @@ curl -X POST http://127.0.0.1:8787/v1/tasks \
   -d '{"task":{"action":"summarize","title":"Summarize a report","created_by":"agent.worker"}}'
 ```
 
+## Worker example
+
+Handlers are registered in the worker process and are never evaluated from
+task input. The worker claims, heartbeats, executes, and completes tasks:
+
+```python
+from server.rest import VAPApplication
+from server.worker import Worker
+
+app = VAPApplication(db_path="velora.db")
+worker = Worker(app, "agent.worker", "Worker", ["summarize"],
+                {"summarize": lambda task: "local result"})
+worker.register()
+worker.run_once()
+```
+
 ## Current limitations
 
-- In-memory state only; no PostgreSQL/SQLite persistence.
-- The server exposes a reference endpoint for messages, but worker execution
-  requires an attached handler in the same process.
+- SQLite is the current adapter; PostgreSQL and distributed queue support are
+  not implemented.
+- Lease recovery is exposed by `SQLiteStore.recover_expired()` and should be
+  scheduled by the deployment process.
 - No admin enrollment/authentication endpoint yet.
 - No production-grade TLS, quotas, distributed rate limiting or durable queue.
 - Payments/escrow are deliberately not implemented by this API.

@@ -18,6 +18,10 @@
 - [x] Ed25519 enforcement in-memory Bus (Python + TypeScript), aktyvaus rakto patikra, rakto atšaukimas ir rotacija
 - [x] Ed25519 sign / verify SDK (Python + WebCrypto TypeScript)
 - [x] HTTP REST reference serveris (agent registry + task board + message endpoint; in-memory)
+- [x] SQLite persistence adapter: migrations, WAL, transactions, agents, tasks, messages/audit schema
+- [x] Atomic task claiming, leases, heartbeats, retry/expiry recovery and task history
+- [x] Local worker client with registered handlers only
+- [x] REST worker/task execution endpoints and persistence tests
 - [ ] WebSocket transportas
 - [ ] Pilnas compliance testų rinkinys trečiosioms šalims
 
@@ -35,5 +39,5 @@
 - [x] VAP žinučių validacija ir pristatymas
 - [x] REST integraciniai testai įtraukti į CI
 - [ ] Administratoriaus autentifikavimas ir saugus agentų enrollment
-- [ ] PostgreSQL/SQLite persistence ir durable queue
+- [ ] PostgreSQL adapter and distributed durable queue
 - [ ] TLS deployment, quotas ir distributed rate limiting

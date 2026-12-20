@@ -14,16 +14,23 @@ if SDK_PATH not in sys.path:
     sys.path.insert(0, SDK_PATH)
 
 from vap import Bus, Registry, validate_agent, validate
+from storage import SQLiteStore
 
 
 class VAPApplication:
-    def __init__(self, require_signatures=None):
+    def __init__(self, require_signatures=None, db_path=None, store=None):
+        self.store = store or SQLiteStore(db_path or os.getenv("VELORA_DB_PATH", ":memory:"))
         self.registry = Registry()
+        for agent in self.store.list_agents():
+            self.registry.register(agent)
         self.bus = Bus(self.registry, require_signatures=(
             os.getenv("VELORA_REQUIRE_SIGNATURES", "0") == "1"
             if require_signatures is None else require_signatures))
         self.tasks = {}
         self.lock = threading.RLock()
+
+    def close(self):
+        self.store.close()
 
     def dispatch(self, method, path, query, payload):
         if path == "/health" and method == "GET":
@@ -37,6 +44,7 @@ class VAPApplication:
             with self.lock:
                 try:
                     self.registry.register(agent)
+                    self.store.register_agent(agent)
                 except ValueError as exc:
                     return 409, {"error": "registration_rejected", "message": str(exc)}
             return 201, {"agent": self._public_agent(agent)}
@@ -46,9 +54,9 @@ class VAPApplication:
             capability = params.get("capability", [None])[0]
             availability = params.get("availability", [None])[0]
             return 200, {"agents": [self._public_agent(a) for a in
-                self.registry.discover(capability, availability)]}
+                self.store.list_agents(capability, availability)]}
 
-        if path.startswith("/v1/agents/") and method == "GET":
+        if path.startswith("/v1/agents/") and method == "GET" and not path.endswith("/tasks"):
             agent_id = path[len("/v1/agents/"):]
             agent = self.registry.agents.get(agent_id)
             if not agent or agent.get("status") == "suspended":
@@ -75,6 +83,8 @@ class VAPApplication:
                 return 403, {"error": "forbidden", "message": "created_by must be a registered agent"}
             if self.registry.agents[creator].get("status", "active") != "active":
                 return 403, {"error": "unauthorized", "message": "creator is not active"}
+            if not self.store.get_agent(creator):
+                self.store.register_agent(self.registry.agents[creator])
             if not task.get("action"):
                 return 400, {"error": "invalid_input", "message": "task.action is required"}
             if task.get("assigned_agent"):
@@ -82,22 +92,105 @@ class VAPApplication:
                 if not assigned or assigned.get("status", "active") != "active":
                     return 400, {"error": "invalid_input", "message": "assigned_agent is not active"}
             task_id = task.get("id") or "task-" + uuid.uuid4().hex[:16]
-            if task_id in self.tasks:
+            if self.store.get_task(task_id):
                 return 409, {"error": "conflict", "message": "task id already exists"}
             task.update({"id": task_id, "created_by": creator, "status": "published"})
             with self.lock:
-                self.tasks[task_id] = task
+                try:
+                    self.store.create_task(task)
+                except Exception as exc:
+                    return 409, {"error": "conflict", "message": str(exc)}
             return 201, {"task": task}
 
         if path == "/v1/tasks" and method == "GET":
             status = query.get("status", [None])[0]
-            items = [t for t in self.tasks.values() if not status or t.get("status") == status]
+            items = self.store.list_tasks(status=status)
             return 200, {"tasks": items, "count": len(items)}
 
-        if path.startswith("/v1/tasks/") and method == "GET":
+        if path.startswith("/v1/tasks/") and method == "GET" and not (path.endswith("/history") or path.endswith("/tasks")):
             task_id = path[len("/v1/tasks/"):]
-            task = self.tasks.get(task_id)
+            task = self.store.get_task(task_id)
             return (200, {"task": task}) if task else (404, {"error": "not_found"})
+
+        if path == "/v1/workers" and method == "POST":
+            worker = payload.get("worker", payload)
+            errors = validate_agent(worker)
+            if errors or not worker.get("capabilities"):
+                return 400, {"error": "invalid_input", "details": errors or ["worker.capabilities required"]}
+            worker["worker"] = True
+            with self.lock:
+                try:
+                    self.registry.register(worker)
+                    self.store.register_agent(worker)
+                except ValueError as exc:
+                    return 409, {"error": "registration_rejected", "message": str(exc)}
+            return 201, {"worker": self._public_agent(worker)}
+
+        if path.startswith("/v1/workers/") and path.endswith("/heartbeat") and method == "POST":
+            worker_id = path[len("/v1/workers/"):-len("/heartbeat")]
+            worker = self.store.get_agent(worker_id)
+            if not worker or not worker.get("worker"):
+                return 403, {"error": "forbidden", "message": "registered worker required"}
+            task_id = payload.get("task_id")
+            if task_id and not self.store.get_task(task_id):
+                return 404, {"error": "not_found"}
+            self.store.heartbeat(worker_id, task_id, int(payload.get("lease_seconds", 300)), payload.get("status", "running"), payload.get("detail"))
+            return 200, {"worker_id": worker_id, "heartbeat": True}
+
+        if path == "/v1/tasks/claim" and method == "POST":
+            worker_id = payload.get("worker_id")
+            worker = self.store.get_agent(worker_id) if worker_id else None
+            if not worker or not worker.get("worker") or worker.get("status", "active") != "active":
+                return 403, {"error": "forbidden", "message": "registered worker required"}
+            self.store.recover_expired()
+            task = self.store.claim_task(worker_id, payload.get("action"), int(payload.get("lease_seconds", 300)))
+            return (200, {"task": task}) if task else (204, {})
+
+        if path.startswith("/v1/tasks/") and path.endswith("/history") and method == "GET":
+            task_id = path[len("/v1/tasks/"):-len("/history")]
+            if not self.store.get_task(task_id):
+                return 404, {"error": "not_found"}
+            return 200, {"task_id": task_id, "events": self.store.history(task_id)}
+
+        if path.startswith("/v1/agents/") and path.endswith("/tasks") and method == "GET":
+            agent_id = path[len("/v1/agents/"):-len("/tasks")]
+            return 200, {"agent_id": agent_id, "tasks": self.store.agent_history(agent_id)}
+
+        if path.startswith("/v1/tasks/") and path.endswith("/complete") and method == "POST":
+            task_id = path[len("/v1/tasks/"):-len("/complete")]
+            try:
+                task = self.store.finish_task(task_id, payload.get("worker_id"), result=payload.get("result"))
+            except KeyError:
+                return 404, {"error": "not_found"}
+            except PermissionError as exc:
+                return 403, {"error": "forbidden", "message": str(exc)}
+            return 200, {"task": task}
+
+        if path.startswith("/v1/tasks/") and path.endswith("/fail") and method == "POST":
+            task_id = path[len("/v1/tasks/"):-len("/fail")]
+            try:
+                task = self.store.finish_task(task_id, payload.get("worker_id"), error=payload.get("error") or {"code": "internal_error", "message": "worker failure"})
+            except KeyError:
+                return 404, {"error": "not_found"}
+            except PermissionError as exc:
+                return 403, {"error": "forbidden", "message": str(exc)}
+            return 200, {"task": task}
+
+        if path.startswith("/v1/tasks/") and path.endswith("/cancel") and method == "POST":
+            task_id = path[len("/v1/tasks/"):-len("/cancel")]
+            task = self.store.get_task(task_id)
+            if not task: return 404, {"error": "not_found"}
+            if payload.get("actor") not in (task.get("created_by"), task.get("assigned_worker")):
+                return 403, {"error": "forbidden"}
+            try:
+                task = self.store.cancel_task(task_id, payload.get("actor"))
+            except KeyError:
+                return 404, {"error": "not_found"}
+            except PermissionError as exc:
+                return 403, {"error": "forbidden", "message": str(exc)}
+            except ValueError as exc:
+                return 409, {"error": "conflict", "message": str(exc)}
+            return 200, {"task": task}
 
         if path == "/v1/messages" and method == "POST":
             msg = payload.get("message", payload)
@@ -114,6 +207,7 @@ class VAPApplication:
                 return 503, {"error": "busy", "message": "recipient has no connected handler"}
             try:
                 result = self.bus.send(msg)
+                self.store.record_message(msg)
             except ValueError as exc:
                 reason = str(exc)
                 code = "unauthorized" if "unauthorized" in reason else (
