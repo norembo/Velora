@@ -1,6 +1,8 @@
 # VELORA
 
-Dirbtinė kalba ir agentų protokolas, sukurta 2026-12-20.
+Dirbtinė kalba ir atviras agentų komunikacijos protokolas (VAP),
+sukurta 2026-12-20. **IVA · ISA · IRA** — Find · Verify · Execute.
+
 Pirmoji žodžio raidė žymi kategoriją: **a** žmonės, **e** vietos/gamta/laikas,
 **i** veiksmai, **o** daiktai/kūnas, **u** jausmai/savybės.
 Veiksmažodžių galūnės: **-a** dabar, **-i** buvo, **-o** bus, **-u** noriu,
@@ -10,22 +12,25 @@ Veiksmažodžių galūnės: **-a** dabar, **-i** buvo, **-o** bus, **-u** noriu,
 
 ```
 Velora/
-├── language/            gramatika 1.0, žodynas 110 857 (leidimas 1.1)
+├── language/            gramatika 1.0, žodynas 110 857 (1.1), AI prompt
 │   └── dictionary-parts/  žodyno CSV, 5 dalys
-├── protocol/            VAP 1.0
+├── protocol/            VAP 1.0 specifikacija ir schemos
 │   ├── SPECIFICATION.md
-│   ├── MESSAGE_SCHEMA.json
+│   ├── MESSAGE_SCHEMA.json / AGENT_SCHEMA.json / TASK_SCHEMA.json
 │   ├── TASK_LIFECYCLE.md
-│   └── SECURITY.md
+│   ├── SECURITY.md
+│   └── ERROR_CODES.md
 ├── sdk/
 │   ├── typescript/      vap.ts
 │   └── python/          vap.py
-├── validator/           žinučių validatorius
-├── examples/            VAP pavyzdžiai + sakinių pavyzdžiai
-├── tests/               120 kalbos testų + VAP testai
-├── GOVERNANCE.md
+├── validator/           žinučių ir sekų validatorius
+├── examples/            VAP JSON + dviejų agentų scenarijus (Py/TS)
+├── tests/               120 kalbos testų + protokolo testai + interop
+├── docs/                ARCHITECTURE.md, CLAUDI_INTEGRATION.md
+├── GOVERNANCE.md / VERSIONING.md / ROADMAP.md / LICENSE (MIT)
 └── README.md
 ```
 
-Žodyno šaltiniai: branduolys sukurtas kartu su kalba; plėtra iš ispell-lt ir
-Dabartinės lietuvių kalbos žodyno (DML6) duomenų, CLARIN-LT, CC BY 4.0.
+VAP nėra oficialus pramonės standartas — tai atviras, bendruomenės
+vystomas protokolas. Žodyno šaltiniai: branduolys sukurtas kartu su
+kalba; plėtra ispell-lt ir DML6/CLARIN-LT (CC BY 4.0).

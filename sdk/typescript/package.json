@@ -1,1 +1,2 @@
-{ "name": "velora-vap", "version": "1.0.0", "type": "module", "main": "vap.ts" }
+{ "name": "velora-vap", "version": "1.0.0", "type": "module", "main": "vap.ts",
+  "description": "VAP 1.0 TypeScript SDK", "license": "MIT" }

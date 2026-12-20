@@ -1,68 +1,186 @@
-// VAP 1.0 — TypeScript SDK
+// VAP 1.0 TypeScript SDK — ekvivalentiškas Python SDK, be priklausomybių.
 export type VapType =
+  | "agent.register" | "agent.discover" | "agent.capabilities"
+  | "message.send" | "message.ack" | "task.publish" | "task.offer"
+  | "task.accept" | "task.reject" | "task.start" | "task.progress"
+  | "task.complete" | "task.fail" | "result.submit" | "result.verify"
+  | "payment.request" | "payment.confirm"
   | "ping" | "pong" | "capability.query" | "capability.response"
-  | "task.offer" | "task.accept" | "task.reject" | "task.progress"
   | "task.result" | "task.error" | "task.cancel";
 
+export interface VapAgent {
+  id: string; name: string; version: string; provider?: string;
+  capabilities: string[]; protocol_versions: string[];
+  public_key?: string | null; auth?: { method: string };
+  endpoints?: { transport: string; url?: string }[];
+  availability?: string; trust_level?: string;
+}
 export interface VapTask {
-  id: string;
-  action: string;
-  input?: unknown;
-  input_language?: string;
-  output_language?: string;
-  output_format?: string;
-  context?: Record<string, unknown>;
+  id: string; action: string; title?: string; description?: string;
+  requirements?: string[]; input?: unknown; input_language?: string;
+  output_language?: string; expected_output?: string; output_format?: string;
+  skills_required?: string[]; deadline?: string | null; priority?: string;
+  budget?: { amount: number; currency: string } | null; status?: string;
+  assigned_agent?: string | null; created_by?: string;
+  verification_criteria?: string[]; context?: Record<string, unknown>;
   constraints?: Record<string, unknown>;
 }
-
 export interface VapMessage {
-  protocol: "VAP";
-  version: "1.0";
-  message_id: string;
-  type: VapType;
-  from: string;
-  to: string;
-  reply_to?: string | null;
-  timestamp?: string | null;
-  deadline?: string | null;
-  priority?: "low" | "normal" | "high" | "urgent";
-  language?: string;
-  task?: VapTask;
+  protocol: "VAP"; version: string; message_id: string; type: VapType;
+  from: string; to: string; reply_to?: string | null;
+  correlation_id?: string | null; timestamp?: string | null;
+  deadline?: string | null; priority?: string; language?: string;
+  nonce?: string | null; signature?: string | null; body?: unknown;
+  verified?: boolean; progress?: number; capabilities?: string[];
+  agents?: VapAgent[]; agent?: VapAgent; task?: VapTask;
   result?: { output?: unknown; output_format?: string; confidence?: number };
   error?: { code: string; message: string; retryable?: boolean };
-  progress?: number;
-  capabilities?: string[];
-  signature?: string | null;
+  payment?: { amount: number; currency: string; task_id?: string; human_approved?: boolean };
 }
 
-const TYPES = new Set<string>([
-  "ping","pong","capability.query","capability.response","task.offer",
-  "task.accept","task.reject","task.progress","task.result","task.error","task.cancel",
-]);
+export const CANONICAL_TYPES = new Set<string>([
+  "agent.register","agent.discover","agent.capabilities","message.send",
+  "message.ack","task.publish","task.offer","task.accept","task.reject",
+  "task.start","task.progress","task.complete","task.fail","result.submit",
+  "result.verify","payment.request","payment.confirm"]);
+export const ALIAS_TYPES: Record<string, string> = {
+  "ping": "message.send", "pong": "message.ack",
+  "capability.query": "agent.discover",
+  "capability.response": "agent.capabilities",
+  "task.result": "result.submit", "task.error": "task.fail",
+  "task.cancel": "task.cancel"};
 
-export function validate(msg: Partial<VapMessage>): string[] {
+export function validateAgent(agent: Partial<VapAgent>): string[] {
+  const errors: string[] = [];
+  for (const f of ["id","name","version"] as const)
+    if (!agent[f]) errors.push(`agent: trūksta ${f}`);
+  for (const f of ["capabilities","protocol_versions"] as const)
+    if (!Array.isArray(agent[f])) errors.push(`agent: trūksta ${f}`);
+  if (agent.id && !/^agent\.[a-z0-9_-]+$/.test(agent.id))
+    errors.push("agent.id formatas: agent.<vardas>");
+  return errors;
+}
+
+export function validate(msg: Partial<VapMessage>, warnings?: string[]): string[] {
   const errors: string[] = [];
   if (msg.protocol !== "VAP") errors.push("protocol turi būti VAP");
-  if (msg.version !== "1.0") errors.push("version turi būti 1.0");
+  if (!/^1\.[0-9]+$/.test(msg.version ?? ""))
+    errors.push("unsupported_version: version turi būti 1.x");
   for (const f of ["message_id","type","from","to"] as const)
     if (!msg[f]) errors.push(`trūksta ${f}`);
-  if (msg.type && !TYPES.has(msg.type)) errors.push(`nežinomas type: ${msg.type}`);
+  const t = msg.type ?? "";
+  if (!CANONICAL_TYPES.has(t) && !(t in ALIAS_TYPES))
+    errors.push(`invalid_input: nežinomas type ${t}`);
+  else if (t in ALIAS_TYPES && warnings)
+    warnings.push(`deprecated alias ${t} -> ${ALIAS_TYPES[t]}`);
   for (const f of ["from","to"] as const)
-    if (msg[f] && !/^agent\.[a-z0-9_-]+$/.test(msg[f]!))
+    if (msg[f] && !/^agent\.[a-z0-9_-]+$/.test(msg[f] as string))
       errors.push(`${f} formatas: agent.<vardas>`);
-  if (msg.type === "task.offer" && (!msg.task?.id || !msg.task?.action))
-    errors.push("task.offer reikia task.id ir task.action");
-  if (msg.type === "task.result" && !msg.result) errors.push("task.result reikia result");
-  if (msg.type === "task.error" && (!msg.error?.code || !msg.error?.message))
-    errors.push("task.error reikia error.code ir error.message");
+  if ((t === "task.offer" || t === "task.publish") && (!msg.task?.id || !msg.task?.action))
+    errors.push("task reikia id ir action");
+  if (t === "agent.register") errors.push(...validateAgent(msg.agent ?? {}));
+  if ((t === "result.submit" || t === "task.result") && !msg.result)
+    errors.push("result.submit reikia result");
+  if ((t === "task.fail" || t === "task.error") && (!msg.error?.code || !msg.error?.message))
+    errors.push("task.fail reikia error.code ir error.message");
+  if (t === "payment.confirm" && msg.payment?.human_approved !== true)
+    errors.push("needs_human_approval: payment.confirm be žmogaus patvirtinimo");
   return errors;
 }
 
 export function make(type: VapType, from: string, to: string,
                      extra: Partial<VapMessage> = {}): VapMessage {
-  return {
-    protocol: "VAP", version: "1.0",
-    message_id: `msg-${Math.random().toString(16).slice(2, 10)}`,
-    type, from, to, timestamp: new Date().toISOString(), ...extra,
-  };
+  return { protocol: "VAP", version: "1.0",
+    message_id: `msg-${Math.random().toString(16).slice(2, 14)}`,
+    type, from, to, nonce: Math.random().toString(16).slice(2, 14),
+    timestamp: new Date().toISOString(), ...extra };
+}
+
+export class Registry {
+  agents = new Map<string, VapAgent>();
+  register(agent: VapAgent): VapAgent {
+    const errors = validateAgent(agent);
+    if (errors.length) throw new Error(errors.join("; "));
+    this.agents.set(agent.id, { ...agent });
+    return agent;
+  }
+  discover(capability?: string, availability?: string): VapAgent[] {
+    return [...this.agents.values()].filter(a =>
+      (!capability || a.capabilities.includes(capability)) &&
+      (!availability || a.availability === availability));
+  }
+}
+
+export class Bus {
+  registry = new Registry();
+  handlers = new Map<string, (msg: VapMessage) => unknown>();
+  log: Record<string, unknown>[] = [];
+  seen = new Set<string>();
+  attach(agentId: string, handler: (msg: VapMessage) => unknown): void {
+    this.handlers.set(agentId, handler);
+  }
+  send(msg: VapMessage): unknown {
+    const errors = validate(msg);
+    if (errors.length) throw new Error(errors.join("; "));
+    const key = `${msg.from}|${msg.message_id}|${msg.nonce}`;
+    if (this.seen.has(key)) throw new Error("replay_detected");
+    this.seen.add(key);
+    this.log.push({ message_id: msg.message_id, type: msg.type,
+                    from: msg.from, to: msg.to, timestamp: msg.timestamp });
+    const handler = this.handlers.get(msg.to);
+    return handler ? handler(msg) : null;
+  }
+}
+
+export class Agent {
+  identity: VapAgent;
+  bus: Bus;
+  handlers = new Map<string, (task: VapTask) => unknown>();
+  inbox: VapMessage[] = [];
+  constructor(id: string, name: string, capabilities: string[], bus: Bus) {
+    this.identity = { id, name, version: "1.0.0", provider: "local",
+      capabilities, protocol_versions: ["1.0"], public_key: null,
+      auth: { method: "none" }, endpoints: [], availability: "online",
+      trust_level: "unverified" };
+    this.bus = bus;
+    bus.registry.register(this.identity);
+    bus.attach(id, (msg) => this.receive(msg));
+  }
+  get id(): string { return this.identity.id; }
+  on(action: string, fn: (task: VapTask) => unknown): void {
+    this.handlers.set(action, fn);
+  }
+  send(type: VapType, to: string, extra: Partial<VapMessage> = {}): unknown {
+    return this.bus.send(make(type, this.id, to, extra));
+  }
+  discover(capability?: string): VapAgent[] {
+    return this.bus.registry.discover(capability);
+  }
+  receive(msg: VapMessage): unknown {
+    this.inbox.push(msg);
+    if (msg.type === "task.offer" || msg.type === "task.publish") {
+      const task = msg.task as VapTask;
+      const fn = this.handlers.get(task.action);
+      if (!fn) return this.send("task.reject", msg.from, {
+        reply_to: msg.message_id, task: { id: task.id, action: task.action },
+        error: { code: "unknown_action", message: `nemoku ${task.action}`, retryable: false } });
+      this.send("task.accept", msg.from, { reply_to: msg.message_id,
+        task: { id: task.id, action: task.action } });
+      this.send("task.start", msg.from, { reply_to: msg.message_id,
+        task: { id: task.id, action: task.action } });
+      try {
+        const output = fn(task);
+        return this.send("result.submit", msg.from, { reply_to: msg.message_id,
+          task: { id: task.id, action: task.action },
+          result: { output, output_format: "text", confidence: 1.0 } });
+      } catch (e) {
+        return this.send("task.fail", msg.from, { reply_to: msg.message_id,
+          task: { id: task.id, action: task.action },
+          error: { code: "internal_error", message: String(e), retryable: true } });
+      }
+    }
+    if (msg.type === "message.send")
+      return this.send("message.ack", msg.from, { reply_to: msg.message_id });
+    return null;
+  }
 }

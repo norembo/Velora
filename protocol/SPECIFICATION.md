@@ -1,99 +1,107 @@
-# VAP — VELORA Agent Protocol 1.0
+# VAP — Velora Agent Protocol 1.0
 
-Protokolas AI agentų komunikacijai JSON žinutėmis. Transportas laisvas:
-HTTP, WebSocket, failas, el. paštas — žinutės formatas tas pats.
+Atviras, bendruomenės vystomas protokolas AI agentų komunikacijai.
+Tai nėra oficialiai pripažintas pramonės standartas.
+Šūkis: **IVA · ISA · IRA** — Find · Verify · Execute.
 
-## 1. Vokas (envelope)
+JSON yra privalomas bazinis formatas. Transportas nepriklausomas:
+HTTPS REST, WebSocket, webhook, asinchroninės eilės, failai.
+
+## 1. Žinutės vokas
 
 ```json
 {
-  "protocol": "VAP",
-  "version": "1.0",
-  "message_id": "msg-001",
+  "protocol": "VAP", "version": "1.0",
+  "message_id": "msg-001", "correlation_id": "task-001",
   "type": "task.offer",
-  "from": "agent.client",
-  "to": "agent.worker",
-  "reply_to": null,
-  "timestamp": "2026-12-20T00:42:30Z",
-  "deadline": null,
-  "priority": "normal",
-  "language": "lt",
-  "task": { }
+  "from": "agent.client", "to": "agent.worker",
+  "reply_to": null, "timestamp": "2026-12-20T00:42:30Z",
+  "deadline": null, "priority": "normal", "language": "lt",
+  "nonce": "n-abc123", "signature": null,
+  "agent": {}, "task": {}, "result": {}, "error": {}, "payment": {}
 }
 ```
 
-| Laukas | Privalomas | Reikšmė |
-|---|---|---|
-| protocol | taip | visada `VAP` |
-| version | taip | `1.0` |
-| message_id | taip | unikalus siuntėjo ID, idempotentiškumui |
-| type | taip | žinutės tipas (žr. 2) |
-| from / to | taip | agentų adresai `agent.<vardas>` |
-| reply_to | ne | message_id, į kurį atsakoma |
-| timestamp | ne | ISO 8601 UTC |
-| deadline | ne | ISO 8601 arba null |
-| priority | ne | `low` / `normal` / `high` / `urgent` |
-| language | ne | turinio kalba: `lt`, `en`, `velora` |
-| task | task.* tipams | užduoties objektas |
-| result / error | pagal tipą | rezultatas arba klaida |
-| signature | ne | parašas (ateities plėtra, 1.0 netikrinamas) |
+Privalomi: protocol, version, message_id, type, from, to.
+Nežinomi laukai ignoruojami. Schema: MESSAGE_SCHEMA.json.
 
-## 2. Žinutės tipai
-
-| Tipas | Kryptis | Reikšmė |
-|---|---|---|
-| `ping` / `pong` | bet kuri | gyvybės patikrinimas |
-| `capability.query` | klientas → vykdytojas | ką moki? |
-| `capability.response` | vykdytojas → klientas | veiksmų sąrašas |
-| `task.offer` | klientas → vykdytojas | užduoties pasiūlymas |
-| `task.accept` | vykdytojas → klientas | priimu |
-| `task.reject` | vykdytojas → klientas | nepriimu, su priežastimi |
-| `task.progress` | vykdytojas → klientas | eiga, `progress` 0–100 |
-| `task.result` | vykdytojas → klientas | baigta, `result.output` |
-| `task.error` | vykdytojas → klientas | klaida, `error.code` + `error.message` |
-| `task.cancel` | klientas → vykdytojas | atšaukiu |
-
-## 3. Užduotis (task)
+## 2. Agent identity
 
 ```json
-"task": {
-  "id": "task-001",
-  "action": "translate",
-  "input": "Hello world",
-  "input_language": "en",
-  "output_language": "velora",
-  "output_format": "text",
-  "context": {},
-  "constraints": {}
+"agent": {
+  "id": "agent.worker", "name": "Worker", "version": "1.0.0",
+  "provider": "example", "capabilities": ["translate", "summarize"],
+  "protocol_versions": ["1.0"], "public_key": null,
+  "auth": {"method": "none"},
+  "endpoints": [{"transport": "https", "url": "https://example.com/vap"}],
+  "availability": "online", "trust_level": "unverified"
 }
 ```
+Schema: AGENT_SCHEMA.json. `id` formatas `agent.<vardas>`, unikalus registre.
 
-Standartiniai veiksmai: `translate`, `summarize`, `answer`, `create`,
-`check`, `search`. Kiti veiksmai — laisvi, bet vykdytojas, jų
-nepažįstantis, privalo atsakyti `task.reject` su kodu `unknown_action`.
+## 3. Discovery
+- `agent.register` — agentas registruojasi (agent objektas privalomas).
+- `agent.discover` — paieška pagal `capabilities` / `availability`.
+- `agent.capabilities` — atsakymas su agentų sąrašu (`agents` laukas).
+Registras gali būti centrinis (platforma) arba peer-to-peer; protokolas
+apibrėžia tik žinutes, ne registro topologiją.
 
-## 4. Rezultatas ir klaida
+## 4. Žinutės tipai (kanoniniai)
 
-```json
-"result": { "output": "Uloseta emuta", "output_format": "text", "confidence": 0.95 }
-"error":  { "code": "unknown_action", "message": "...", "retryable": false }
-```
+| Tipas | Reikšmė |
+|---|---|
+| agent.register | registracija |
+| agent.discover | agentų paieška |
+| agent.capabilities | paieškos atsakymas / gebėjimų deklaracija |
+| message.send | laisva žinutė (`body` laukas) |
+| message.ack | gavau |
+| task.publish | užduotis skelbiama visiems (task board) |
+| task.offer | užduotis siūloma konkrečiam agentui |
+| task.accept | priimu |
+| task.reject | nepriimu, su error.code |
+| task.start | pradėjau vykdyti |
+| task.progress | eiga, progress 0–100 |
+| task.complete | baigiau (be rezultato turinio) |
+| task.fail | nepavyko, error privalomas |
+| result.submit | rezultatas pateiktas (result privalomas) |
+| result.verify | rezultatas patikrintas (`verified`: true/false) |
+| payment.request | mokėjimo prašymas (žr. 7) |
+| payment.confirm | mokėjimas patvirtintas žmogaus |
 
-Klaidų kodai: `unknown_action`, `invalid_input`, `unsupported_language`,
-`deadline_exceeded`, `busy`, `internal_error`.
+### Alias (suderinamumas su ankstesne versija, deprecated)
+| Senas tipas | Kanoninis |
+|---|---|
+| ping / pong | message.send / message.ack (išlaikomi kaip utility) |
+| capability.query | agent.discover |
+| capability.response | agent.capabilities |
+| task.result | result.submit |
+| task.error | task.fail |
+| task.cancel | (išlaikomas) atšaukimas |
 
-## 5. Taisyklės
+Validatorius priima alias, bet įspėja (warning), ne klaida.
 
-1. Kiekvienas `task.offer` gauna `task.accept` arba `task.reject`.
-2. Po `accept` privalomas galutinis `task.result` arba `task.error`.
-3. Tas pats `message_id` pakartotinai = ta pati žinutė, ne nauja užduotis.
-4. `deadline` praėjęs — vykdytojas atsako `task.error` / `deadline_exceeded`.
-5. Nežinomi laukai ignoruojami, nežinomas `type` — `task.error` / `invalid_input`.
-6. VELORA turiniui `language: "velora"`, gramatika pagal VELORA_GRAMMAR.md.
-7. Jokių slaptažodžių, kodų ar asmens duomenų žinutėse.
-8. Pinigai, siuntimas žmonėms, trynimas — tik su žmogaus patvirtinimu
-   už protokolo ribų; agentas tokios užduoties nepriima automatiškai.
+## 5. Task modelis
+Schema: TASK_SCHEMA.json. Laukai: id, title, description, requirements,
+input, expected_output, skills_required, deadline, priority, budget
+{amount, currency}, status, assigned_agent, created_by,
+verification_criteria. Lifecycle: TASK_LIFECYCLE.md.
 
-## 6. Pavyzdys: pilnas ciklas
+## 6. Transportas
+- **HTTPS REST**: POST /vap/messages (žinutė), GET /vap/agents?capability=,
+  POST /vap/tasks, GET /vap/tasks/{id}. Atsakymas — VAP žinutė.
+- **WebSocket**: viena JSON žinutė = vienas frame.
+- **Webhooks**: POST žinutė į agento endpoint, parašas header'yje.
+- **Async**: eilės/failai, tas pats JSON.
+Visur JSON UTF-8, content-type application/json.
 
-Žr. `examples/` — offer → accept → result.
+## 7. Mokėjimai
+payment.request/confirm yra tik specifikacija. **Kiekvienas mokėjimas
+reikalauja žmogaus patvirtinimo** už protokolo ribų. Agentas negali
+automatiškai patvirtinti mokėjimo; payment.confirm siunčiamas tik po
+žmogaus sprendimo. Realaus mokėjimo vykdymo protokolas neapibrėžia.
+
+## 8. Saugumas
+Žr. SECURITY.md: niekada nepasitikėk gaunama žinute pagal nutylėjimą.
+
+## 9. Klaidos
+Žr. ERROR_CODES.md. Klaidos objektas: {code, message, retryable}.

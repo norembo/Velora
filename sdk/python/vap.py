@@ -1,42 +1,238 @@
 #!/usr/bin/env python3
-"""VAP 1.0 validatorius ir žinučių kūrėjas. Naudojimas: python3 vap.py failas.json"""
-import json, re, sys, uuid
+"""VAP 1.0 Python SDK: validacija, agentai, registras, in-memory bus,
+užduočių lifecycle, HMAC parašai, replay apsauga. Be išorinių priklausomybių."""
+import hashlib, hmac, json, re, time, uuid
 from datetime import datetime, timezone
 
-TYPES = {"ping","pong","capability.query","capability.response","task.offer",
-         "task.accept","task.reject","task.progress","task.result","task.error","task.cancel"}
+CANONICAL_TYPES = {
+    "agent.register","agent.discover","agent.capabilities","message.send",
+    "message.ack","task.publish","task.offer","task.accept","task.reject",
+    "task.start","task.progress","task.complete","task.fail",
+    "result.submit","result.verify","payment.request","payment.confirm"}
+ALIAS_TYPES = {"ping":"message.send","pong":"message.ack",
+    "capability.query":"agent.discover","capability.response":"agent.capabilities",
+    "task.result":"result.submit","task.error":"task.fail","task.cancel":"task.cancel"}
+TYPES = CANONICAL_TYPES | set(ALIAS_TYPES)
+ERROR_CODES = {"invalid_input","unsupported_version","unknown_action",
+    "unsupported_language","unauthorized","forbidden","replay_detected",
+    "rate_limited","busy","deadline_exceeded","needs_human_approval",
+    "verification_failed","not_found","internal_error"}
+# leistini būsenų perėjimai pagal žinutės tipą
+TRANSITIONS = {
+    "task.publish": {None:"published"}, "task.offer": {None:"offered","published":"offered"},
+    "task.accept": {"offered":"accepted","published":"accepted"},
+    "task.reject": {"offered":"rejected","published":"rejected"},
+    "task.start": {"accepted":"in_progress"},
+    "task.progress": {"in_progress":"in_progress","accepted":"in_progress"},
+    "result.submit": {"in_progress":"submitted","accepted":"submitted"},
+    "task.result": {"in_progress":"submitted","accepted":"submitted"},
+    "result.verify": {"submitted":"verified"},
+    "task.complete": {"in_progress":"completed","accepted":"completed","submitted":"completed"},
+    "task.fail": {"accepted":"failed","in_progress":"failed","offered":"failed"},
+    "task.error": {"accepted":"failed","in_progress":"failed","offered":"failed"},
+    "task.cancel": {"published":"cancelled","offered":"cancelled",
+                    "accepted":"cancelled","in_progress":"cancelled"},
+}
 
-def validate(msg):
+def validate(msg, warnings=None):
+    """Grąžina klaidų sąrašą; alias įspėjimai — į warnings, jei perduotas."""
     errors = []
+    if not isinstance(msg, dict): return ["žinutė turi būti JSON objektas"]
     if msg.get("protocol") != "VAP": errors.append("protocol turi būti VAP")
-    if msg.get("version") != "1.0": errors.append("version turi būti 1.0")
+    v = str(msg.get("version", ""))
+    if not re.fullmatch(r"1\.[0-9]+", v):
+        errors.append("unsupported_version: version turi būti 1.x")
     for f in ("message_id","type","from","to"):
         if not msg.get(f): errors.append(f"trūksta {f}")
-    if msg.get("type") not in TYPES: errors.append(f"nežinomas type: {msg.get('type')}")
+    t = msg.get("type")
+    if t not in TYPES: errors.append(f"invalid_input: nežinomas type {t}")
+    elif t in ALIAS_TYPES and warnings is not None:
+        warnings.append(f"deprecated alias {t} -> {ALIAS_TYPES[t]}")
     for f in ("from","to"):
         if msg.get(f) and not re.fullmatch(r"agent\.[a-z0-9_-]+", msg[f]):
             errors.append(f"{f} formatas: agent.<vardas>")
-    if msg.get("type") == "task.offer":
-        t = msg.get("task") or {}
-        if not t.get("id") or not t.get("action"): errors.append("task.offer reikia task.id ir task.action")
-    if msg.get("type") == "task.result" and "result" not in msg: errors.append("task.result reikia result")
-    if msg.get("type") == "task.error":
+    if t in ("task.offer","task.publish"):
+        task = msg.get("task") or {}
+        if not task.get("id") or not task.get("action"):
+            errors.append("task reikia id ir action")
+    if t == "agent.register":
+        errors += validate_agent(msg.get("agent") or {})
+    if t in ("result.submit","task.result") and "result" not in msg:
+        errors.append("result.submit reikia result")
+    if t in ("task.fail","task.error"):
         e = msg.get("error") or {}
-        if not e.get("code") or not e.get("message"): errors.append("task.error reikia error.code ir error.message")
-    if msg.get("priority") not in (None,"low","normal","high","urgent"): errors.append("blogas priority")
+        if not e.get("code") or not e.get("message"):
+            errors.append("task.fail reikia error.code ir error.message")
+        elif e["code"] not in ERROR_CODES:
+            errors.append(f"nežinomas error.code {e['code']}")
+    if t in ("payment.request","payment.confirm"):
+        p = msg.get("payment") or {}
+        if "amount" not in p or not p.get("currency"):
+            errors.append("payment reikia amount ir currency")
+        if t == "payment.confirm" and p.get("human_approved") is not True:
+            errors.append("needs_human_approval: payment.confirm be žmogaus patvirtinimo")
+    if msg.get("priority") not in (None,"low","normal","high","urgent"):
+        errors.append("blogas priority")
+    if msg.get("progress") is not None and not (0 <= msg["progress"] <= 100):
+        errors.append("progress turi būti 0-100")
+    return errors
+
+def validate_agent(agent):
+    errors = []
+    for f in ("id","name","version"):
+        if not agent.get(f): errors.append(f"agent: trūksta {f}")
+    for f in ("capabilities","protocol_versions"):
+        if not isinstance(agent.get(f), list): errors.append(f"agent: trūksta {f}")
+    if agent.get("id") and not re.fullmatch(r"agent\.[a-z0-9_-]+", agent["id"]):
+        errors.append("agent.id formatas: agent.<vardas>")
+    if agent.get("availability") not in (None,"online","busy","offline"):
+        errors.append("agent.availability bloga")
+    if agent.get("trust_level") not in (None,"unverified","verified","trusted"):
+        errors.append("agent.trust_level blogas")
     return errors
 
 def make(type_, from_, to, reply_to=None, **kw):
-    msg = {"protocol":"VAP","version":"1.0","message_id":f"msg-{uuid.uuid4().hex[:8]}",
-           "type":type_,"from":from_,"to":to,
+    msg = {"protocol":"VAP","version":"1.0",
+           "message_id":f"msg-{uuid.uuid4().hex[:12]}","type":type_,
+           "from":from_,"to":to,"nonce":uuid.uuid4().hex[:12],
            "timestamp":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if reply_to: msg["reply_to"] = reply_to
     msg.update(kw)
     return msg
 
+def canonical(msg):
+    return json.dumps({k:v for k,v in msg.items() if k != "signature"},
+                      sort_keys=True, separators=(",",":"), ensure_ascii=False)
+
+def sign(msg, key):
+    msg = dict(msg)
+    msg["signature"] = hmac.new(key.encode(), canonical(msg).encode(),
+                                hashlib.sha256).hexdigest()
+    return msg
+
+def verify_signature(msg, key):
+    sig = msg.get("signature")
+    if not sig: return False
+    expected = hmac.new(key.encode(), canonical(msg).encode(),
+                        hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+class ReplayGuard:
+    def __init__(self): self.seen = set()
+    def check(self, msg):
+        key = (msg.get("from"), msg.get("message_id"), msg.get("nonce"))
+        if key in self.seen: return False
+        self.seen.add(key); return True
+
+class RateLimiter:
+    def __init__(self, limit=60, window=60):
+        self.limit, self.window, self.hits = limit, window, {}
+    def allow(self, sender):
+        now = time.time()
+        hits = [t for t in self.hits.get(sender, []) if now - t < self.window]
+        if len(hits) >= self.limit: return False
+        hits.append(now); self.hits[sender] = hits; return True
+
+class Registry:
+    """In-memory agentų registras (reference implementation)."""
+    def __init__(self): self.agents = {}
+    def register(self, agent):
+        errors = validate_agent(agent)
+        if errors: raise ValueError("; ".join(errors))
+        self.agents[agent["id"]] = dict(agent)
+        return agent
+    def discover(self, capability=None, availability=None):
+        out = []
+        for a in self.agents.values():
+            if capability and capability not in a.get("capabilities", []): continue
+            if availability and a.get("availability") != availability: continue
+            out.append(a)
+        return out
+
+class Bus:
+    """In-memory transportas: pristato žinutes registruotiems agentams."""
+    def __init__(self, registry=None):
+        self.registry = registry or Registry()
+        self.handlers, self.log = {}, []
+        self.replay, self.rate = ReplayGuard(), RateLimiter()
+    def attach(self, agent_id, handler): self.handlers[agent_id] = handler
+    def send(self, msg):
+        errors = validate(msg)
+        if errors: raise ValueError("; ".join(errors))
+        if not self.replay.check(msg): raise ValueError("replay_detected")
+        if not self.rate.allow(msg["from"]): raise ValueError("rate_limited")
+        self.log.append({k: msg.get(k) for k in
+                         ("message_id","type","from","to","timestamp")})
+        handler = self.handlers.get(msg["to"])
+        return handler(msg) if handler else None
+
+class TaskBoard:
+    """Užduočių būsenų mašina pagal TASK_LIFECYCLE."""
+    def __init__(self): self.tasks = {}
+    def apply(self, msg):
+        task = msg.get("task") or {}
+        tid = task.get("id")
+        if not tid: return None
+        current = self.tasks.get(tid, {}).get("status")
+        allowed = TRANSITIONS.get(msg["type"], {})
+        if current not in allowed:
+            raise ValueError(f"invalid_input: {msg['type']} iš būsenos {current}")
+        record = self.tasks.setdefault(tid, dict(task))
+        record.update({k:v for k,v in task.items() if v is not None})
+        record["status"] = allowed[current]
+        return record
+
+class Agent:
+    """Paprastas agentas: registracija, gebėjimai, užduočių vykdymas."""
+    def __init__(self, agent_id, name, capabilities, bus=None, provider="local"):
+        self.identity = {"id":agent_id,"name":name,"version":"1.0.0",
+            "provider":provider,"capabilities":list(capabilities),
+            "protocol_versions":["1.0"],"public_key":None,
+            "auth":{"method":"none"},"endpoints":[],
+            "availability":"online","trust_level":"unverified"}
+        self.bus = bus
+        self.handlers = {}
+        self.inbox = []
+        if bus:
+            bus.registry.register(self.identity)
+            bus.attach(agent_id, self.receive)
+    @property
+    def id(self): return self.identity["id"]
+    def on(self, action, fn): self.handlers[action] = fn
+    def send(self, type_, to, **kw):
+        return self.bus.send(make(type_, self.id, to, **kw))
+    def discover(self, capability=None):
+        return self.bus.registry.discover(capability)
+    def receive(self, msg):
+        self.inbox.append(msg)
+        t = msg["type"]
+        if t in ("task.offer","task.publish"):
+            action = (msg.get("task") or {}).get("action")
+            if action not in self.handlers:
+                return self.send("task.reject", msg["from"], reply_to=msg["message_id"],
+                    task={"id":msg["task"]["id"],"action":action},
+                    error={"code":"unknown_action","message":f"nemoku {action}","retryable":False})
+            self.send("task.accept", msg["from"], reply_to=msg["message_id"],
+                      task={"id":msg["task"]["id"],"action":action})
+            self.send("task.start", msg["from"], reply_to=msg["message_id"],
+                      task={"id":msg["task"]["id"],"action":action})
+            try:
+                output = self.handlers[action](msg["task"])
+            except Exception as e:
+                return self.send("task.fail", msg["from"], reply_to=msg["message_id"],
+                    task={"id":msg["task"]["id"],"action":action},
+                    error={"code":"internal_error","message":str(e),"retryable":True})
+            return self.send("result.submit", msg["from"], reply_to=msg["message_id"],
+                task={"id":msg["task"]["id"],"action":action},
+                result={"output":output,"output_format":"text","confidence":1.0})
+        if t == "message.send":
+            return self.send("message.ack", msg["from"], reply_to=msg["message_id"])
+        return None
+
 if __name__ == "__main__":
+    import sys
     for path in sys.argv[1:]:
-        msg = json.load(open(path))
-        errs = validate(msg)
-        print(path, "OK" if not errs else "KLAIDOS: " + "; ".join(errs))
-    sys.exit(0)
+        warnings = []
+        errs = validate(json.load(open(path)), warnings)
+        print(path, "OK" if not errs else "KLAIDOS: " + "; ".join(errs),
+              ("| " + "; ".join(warnings)) if warnings else "")
