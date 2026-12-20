@@ -100,3 +100,40 @@ def token_count(text: str, encoding: str = "cl100k_base") -> Optional[int]:
     except ImportError:
         return None
     return len(tiktoken.get_encoding(encoding).encode(text))
+
+
+def create_delta(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
+    """Create a deterministic top-level delta tied to the exact base content hash."""
+    if not isinstance(previous, dict) or not isinstance(current, dict):
+        raise TypeError("delta inputs must be JSON objects")
+    changed = {k: current[k] for k in sorted(current)
+               if k not in previous or previous[k] != current[k]}
+    removed = sorted(k for k in previous if k not in current)
+    return {"delta_version": 1, "base_hash": content_hash(previous),
+            "set": changed, "delete": removed}
+
+
+def apply_delta(previous: Dict[str, Any], delta: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply a delta only when its base hash matches; otherwise require full state."""
+    if delta.get("delta_version") != 1:
+        raise ValueError("unsupported delta version")
+    if content_hash(previous) != delta.get("base_hash"):
+        raise ValueError("delta base mismatch; request full state")
+    if not isinstance(delta.get("set"), dict) or not isinstance(delta.get("delete"), list):
+        raise ValueError("invalid delta")
+    result = dict(previous)
+    for key in delta["delete"]:
+        if not isinstance(key, str):
+            raise ValueError("invalid delta delete key")
+        result.pop(key, None)
+    result.update(delta["set"])
+    return result
+
+
+def batch_messages(messages: list[Dict[str, Any]], max_items: int = 100) -> list[list[Dict[str, Any]]]:
+    """Split messages into bounded batches without dropping or reordering items."""
+    if max_items < 1:
+        raise ValueError("max_items must be positive")
+    if any(not isinstance(item, dict) for item in messages):
+        raise TypeError("each batched message must be a JSON object")
+    return [messages[i:i + max_items] for i in range(0, len(messages), max_items)]
