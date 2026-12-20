@@ -9,6 +9,8 @@ Veiksmažodžių galūnės: **-a** dabar, **-i** buvo, **-o** bus, **-u** noriu,
 **-e** bendratis/liepiamoji.
 
 > **Ive. Ise. Ire.** — Rask. Patikrink. Sutvarkyk.
+>
+> **Run your first verified task in 10 minutes → [Quickstart](docs/QUICKSTART.md)**
 
 ```
 Velora/
