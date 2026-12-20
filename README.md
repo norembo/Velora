@@ -23,7 +23,9 @@ Velora/
 ├── sdk/
 │   ├── typescript/      vap.ts
 │   └── python/          vap.py
-├── validator/           žinučių ir sekų validatorius\n├── server/rest.py       VAP REST reference serveris (stdlib)\n├── docs/REST_API.md     REST API endpointai, paleidimas ir ribos
+├── validator/           žinučių ir sekų validatorius
+├── server/              REST serveris, SQLite storage ir safe worker
+├── docs/                REST API, architektūra, deployment instrukcijos
 ├── examples/            VAP JSON + dviejų agentų scenarijus (Py/TS)
 ├── tests/               120 kalbos testų + protokolo testai + interop
 ├── docs/                ARCHITECTURE.md, CLAUDI_INTEGRATION.md
@@ -34,3 +36,20 @@ Velora/
 VAP nėra oficialus pramonės standartas — tai atviras, bendruomenės
 vystomas protokolas. Žodyno šaltiniai: branduolys sukurtas kartu su
 kalba; plėtra ispell-lt ir DML6/CLARIN-LT (CC BY 4.0).
+
+## REST serveris ir persistent execution
+
+Paleidimas lokaliam naudojimui:
+
+```bash
+VELORA_DB_PATH=velora.db python3 server/rest.py
+```
+
+SQLite saugo agentus, raktų istoriją, užduotis, būsenų įvykius, vykdymus,
+heartbeat, pranešimus ir auditą. Užduotys claim'inamos transakcijoje, todėl
+du workeriai negali paimti tos pačios užduoties.
+
+REST endpointai ir deployment ribos aprašyti [`docs/REST_API.md`](docs/REST_API.md).
+Šis serveris nėra paruoštas viešam internetui: prieš produkcinį naudojimą
+reikia administratoriaus enrollment, TLS, autentifikacijos ir distribucinio
+rate limiting.
