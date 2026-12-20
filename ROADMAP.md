@@ -27,5 +27,5 @@
 - [ ] Mokėjimų escrow specifikacija (su žmogaus patvirtinimu)
 
 ## 2.0 (jei prireiks lūžtančių pakeitimų)
-- [ ] Privalomi parašai, agentų registras su raktų rotacija
+- [x] Ed25519 parašų enforcement SDK / reference REST, agentų raktų rotacija ir atšaukimas
 \n## REST API / reference server\n- [x] Python stdlib HTTP serveris, agentų registracija ir discovery\n- [x] Užduočių publikavimas, sąrašas ir peržiūra\n- [x] VAP žinučių validacija ir pristatymas\n- [x] REST integraciniai testai įtraukti į CI\n- [ ] Administratoriaus autentifikavimas ir saugus agentų enrollment\n- [ ] PostgreSQL/SQLite persistence ir durable queue\n- [ ] TLS deployment, quotas ir distributed rate limiting\n
