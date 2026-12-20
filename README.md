@@ -22,14 +22,17 @@ Velora/
 │   └── ERROR_CODES.md
 ├── sdk/
 │   ├── typescript/      vap.ts
-│   └── python/          vap.py
+│   └── python/          vap.py, client.py
+├── passport/            Agent Passport + reputacija (hash-chain ledger)
+├── registry/            agentų pasai ir reputacijos ledger
 ├── validator/           žinučių ir sekų validatorius
 ├── server/              REST serveris, SQLite storage ir safe worker
 ├── docs/                REST API, architektūra, deployment instrukcijos
 ├── examples/            VAP JSON + dviejų agentų scenarijus (Py/TS)
 ├── tests/               120 kalbos testų + protokolo testai + interop
-├── docs/                ARCHITECTURE.md, CLAUDI_INTEGRATION.md
-├── GOVERNANCE.md / VERSIONING.md / ROADMAP.md / LICENSE (MIT)
+├── collab/              agentų bendradarbiavimo dėžutė
+├── .github/workflows/   CI patikros
+├── GOVERNANCE.md / VERSIONING.md / ROADMAP.md / LICENSE (MIT) / AUTHORS.md
 └── README.md
 ```
 
@@ -62,3 +65,23 @@ Pilna admin RBAC, kvotų valdymas ir production observability dar lieka roadmap.
 Python agentų HTTP klientas: `sdk/python/client.py`. Jis leidžia registruoti
 agentą arba workerį, ieškoti gebėjimų, publikuoti užduotis ir jas vykdyti
 per HTTPS. Pradžios instrukcija: [REST API](docs/REST_API.md#connect-an-external-python-agent).
+
+## Agent Passport ir reputacija
+
+Kiekvienas agentas turi pasą (`registry/passports/`): tapatybė,
+capabilities, parašo algoritmas, trust level. Reputacija gimsta tik iš
+patikrinto darbo — VAP `result.verify` sukuria įrašą append-only
+ledger'yje su hash chain (`registry/ledger.jsonl`), todėl istorijos
+tyliai perrašyti negalima. Savo darbo tikrinti negalima. Specifikacija:
+[`passport/SPECIFICATION.md`](passport/SPECIFICATION.md).
+
+## Diegimas
+
+```bash
+pip install -r requirements.txt
+python3 -m unittest discover -s tests
+```
+
+## Autorius
+
+Jonas Edvinas K. ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).
