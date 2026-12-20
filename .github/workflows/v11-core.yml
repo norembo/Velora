@@ -19,7 +19,7 @@ jobs:
       - name: Install optional Ed25519 dependency
         run: pip install cryptography
       - name: Run Python regression tests
-        run: python -m unittest discover -s tests -p "test_v11_core.py" -v && python tests/test_security_v11.py
+        run: python -m unittest discover -s tests -p "test_v11_core.py" -v && python tests/test_passport.py && python tests/test_security_v11.py
       - name: Compile Python SDK and validator
         run: python -m py_compile sdk/python/vap.py passport/passport.py validator/validate.py
       - name: Validate protocol JSON schemas
@@ -37,4 +37,4 @@ jobs:
       - name: Run TypeScript regression tests
         run: node --experimental-strip-types tests/vap_typescript.test.mjs && node --experimental-strip-types tests/passport_typescript.test.mjs
       - name: Check TypeScript SDK syntax
-        run: node --experimental-strip-types --check sdk/typescript/vap.ts
+        run: node --experimental-strip-types --check sdk/typescript/vap.ts && node --experimental-strip-types --check passport/passport.ts
