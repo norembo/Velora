@@ -15,6 +15,7 @@
 - [x] HMAC-SHA256 sign / verify pagalbininkai abiejuose SDK
 - [x] Regresiniai testai ir GitHub Actions CI workflow
 - [ ] Parašų privalomumo enforcement transporto / serverio sluoksnyje
+- [x] Ed25519 enforcement in-memory Bus (Python + TypeScript), aktyvaus rakto patikra, rakto atšaukimas ir rotacija
 - [x] Ed25519 sign / verify SDK (Python + WebCrypto TypeScript)
 - [ ] HTTP REST reference serveris (registry + task board)
 - [ ] WebSocket transportas
