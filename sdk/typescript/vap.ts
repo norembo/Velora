@@ -121,6 +121,57 @@ export function make(type: VapType, from: string, to: string,
 }
 
 
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(source).sort()
+      .filter(key => source[key] !== undefined)
+      .map(key => [key, stableValue(source[key])]));
+  }
+  return value;
+}
+
+export function canonical(msg: Record<string, unknown>): string {
+  const unsigned = { ...msg };
+  delete unsigned.signature;
+  return JSON.stringify(stableValue(unsigned));
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new Error("invalid_signature_format");
+  return new Uint8Array(hex.match(/.{2}/g)!.map(byte => parseInt(byte, 16)));
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function sign(msg: VapMessage, key: string): Promise<VapMessage> {
+  if (!globalThis.crypto?.subtle) throw new Error("webcrypto_unavailable");
+  const cryptoKey = await globalThis.crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" },
+    false, ["sign"]);
+  const signature = await globalThis.crypto.subtle.sign(
+    "HMAC", cryptoKey, new TextEncoder().encode(canonical(msg)));
+  return { ...msg, signature: bytesToHex(new Uint8Array(signature)) };
+}
+
+export async function verifySignature(msg: VapMessage, key: string): Promise<boolean> {
+  if (!msg.signature || !globalThis.crypto?.subtle) return false;
+  try {
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" },
+      false, ["verify"]);
+    return await globalThis.crypto.subtle.verify(
+      "HMAC", cryptoKey, hexToBytes(msg.signature),
+      new TextEncoder().encode(canonical(msg)));
+  } catch {
+    return false;
+  }
+}
+
 export const TASK_TRANSITIONS: Record<string, Record<string, string>> = {
   "task.publish": { "": "published" },
   "task.offer": { "": "offered", "published": "offered", "verification_failed": "offered" },
