@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VAP 1.0 Python SDK: validacija, agentai, registras, in-memory bus,
 užduočių lifecycle, HMAC parašai, replay apsauga. Be išorinių priklausomybių."""
-import hashlib, hmac, json, re, time, uuid
+import base64, hashlib, hmac, json, math, re, secrets, time
 from datetime import datetime, timezone
 
 CANONICAL_TYPES = {
@@ -73,8 +73,15 @@ def validate(msg, warnings=None):
             errors.append("needs_human_approval: payment.confirm be žmogaus patvirtinimo")
     if msg.get("priority") not in (None,"low","normal","high","urgent"):
         errors.append("blogas priority")
-    if msg.get("progress") is not None and not (0 <= msg["progress"] <= 100):
+    if msg.get("progress") is not None and (
+        isinstance(msg["progress"], bool) or
+        not isinstance(msg["progress"], (int, float)) or
+        not math.isfinite(msg["progress"]) or
+        not (0 <= msg["progress"] <= 100)
+    ):
         errors.append("progress turi būti 0-100")
+    if t == "result.verify" and not isinstance(msg.get("verified"), bool):
+        errors.append("result.verify reikia boolean verified")
     return errors
 
 def validate_agent(agent):
@@ -93,8 +100,8 @@ def validate_agent(agent):
 
 def make(type_, from_, to, reply_to=None, **kw):
     msg = {"protocol":"VAP","version":"1.0",
-           "message_id":f"msg-{uuid.uuid4().hex[:12]}","type":type_,
-           "from":from_,"to":to,"nonce":uuid.uuid4().hex[:12],
+           "message_id":f"msg-{secrets.token_hex(12)}","type":type_,
+           "from":from_,"to":to,"nonce":secrets.token_hex(16),
            "timestamp":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if reply_to: msg["reply_to"] = reply_to
     msg.update(kw)
@@ -117,6 +124,60 @@ def verify_signature(msg, key):
                         hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected)
 
+
+def sign_ed25519(msg, private_key):
+    """Sign a VAP message. private_key is PEM, raw 32 bytes, or base64."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    except ImportError as exc:
+        raise RuntimeError("Ed25519 requires: pip install cryptography") from exc
+    if isinstance(private_key, str):
+        raw = private_key.encode()
+        key = (serialization.load_pem_private_key(raw, password=None)
+               if raw.startswith(b"-----BEGIN") else
+               Ed25519PrivateKey.from_private_bytes(base64.b64decode(raw)))
+    else:
+        key = Ed25519PrivateKey.from_private_bytes(private_key)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("private_key must be Ed25519")
+    unsigned = {k: v for k, v in msg.items()
+                if k not in ("signature", "signature_algorithm")}
+    return {**unsigned,
+            "signature": base64.b64encode(
+                key.sign(canonical(unsigned).encode("utf-8"))).decode("ascii"),
+            "signature_algorithm": "ed25519"}
+
+
+def make_agent_registration(agent, private_key):
+    """Create a signed agent.register proof for secure VELORA enrollment."""
+    if not isinstance(agent, dict) or not agent.get("id"):
+        raise ValueError("agent with id is required")
+    message = make("agent.register", agent["id"], "agent.velora", agent=agent)
+    return sign_ed25519(message, private_key)
+
+
+def verify_ed25519(msg, public_key):
+    """Verify Ed25519 signature; invalid input or signature returns False."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        signature = base64.b64decode(msg.get("signature", ""), validate=True)
+        if isinstance(public_key, str):
+            raw = public_key.encode()
+            key = (serialization.load_pem_public_key(raw)
+                   if raw.startswith(b"-----BEGIN") else
+                   Ed25519PublicKey.from_public_bytes(base64.b64decode(raw)))
+        else:
+            key = Ed25519PublicKey.from_public_bytes(public_key)
+        if not isinstance(key, Ed25519PublicKey): return False
+        unsigned = {k: v for k, v in msg.items()
+                    if k not in ("signature", "signature_algorithm")}
+        key.verify(signature, canonical(unsigned).encode("utf-8"))
+        return msg.get("signature_algorithm") == "ed25519"
+    except Exception:
+        return False
+
 class ReplayGuard:
     def __init__(self): self.seen = set()
     def check(self, msg):
@@ -134,31 +195,63 @@ class RateLimiter:
         hits.append(now); self.hits[sender] = hits; return True
 
 class Registry:
-    """In-memory agentų registras (reference implementation)."""
+    """In-memory agentų registras su viešųjų raktų atšaukimu."""
     def __init__(self): self.agents = {}
     def register(self, agent):
         errors = validate_agent(agent)
         if errors: raise ValueError("; ".join(errors))
+        existing = self.agents.get(agent["id"])
+        if existing and existing.get("status") == "suspended":
+            raise ValueError("agent_suspended: use an administrator-approved recovery flow")
+        if existing and existing.get("public_key") != agent.get("public_key"):
+            raise ValueError("key_change_requires_rotate_key")
+        if existing:
+            agent = {**existing, **agent, "status": existing.get("status", "active")}
         self.agents[agent["id"]] = dict(agent)
+        return agent
+    def revoke_key(self, agent_id):
+        agent = self.agents.get(agent_id)
+        if not agent: raise ValueError("not_found")
+        agent["status"] = "suspended"
+        return agent
+    def rotate_key(self, agent_id, public_key):
+        agent = self.agents.get(agent_id)
+        if not agent: raise ValueError("not_found")
+        if not public_key: raise ValueError("public_key privalomas")
+        agent["public_key"] = public_key
+        agent["status"] = "active"
         return agent
     def discover(self, capability=None, availability=None):
         out = []
         for a in self.agents.values():
+            if a.get("status", "active") != "active": continue
             if capability and capability not in a.get("capabilities", []): continue
             if availability and a.get("availability") != availability: continue
             out.append(a)
         return out
 
 class Bus:
-    """In-memory transportas: pristato žinutes registruotiems agentams."""
-    def __init__(self, registry=None):
+    """In-memory transportas. require_signatures=True įjungia Ed25519 enforcement."""
+    def __init__(self, registry=None, require_signatures=False):
         self.registry = registry or Registry()
         self.handlers, self.log = {}, []
         self.replay, self.rate = ReplayGuard(), RateLimiter()
+        self.require_signatures = require_signatures
     def attach(self, agent_id, handler): self.handlers[agent_id] = handler
+    def _authenticate(self, msg):
+        if not self.require_signatures: return
+        if msg.get("signature_algorithm") != "ed25519" or not msg.get("signature"):
+            raise ValueError("unauthorized: Ed25519 signature required")
+        agent = self.registry.agents.get(msg.get("from"))
+        if not agent or agent.get("status", "active") != "active":
+            raise ValueError("unauthorized: sender is not active")
+        public_key = agent.get("public_key")
+        if not public_key or not verify_ed25519(msg, public_key):
+            raise ValueError("unauthorized: invalid Ed25519 signature")
     def send(self, msg):
         errors = validate(msg)
         if errors: raise ValueError("; ".join(errors))
+        self._authenticate(msg)
         if not self.replay.check(msg): raise ValueError("replay_detected")
         if not self.rate.allow(msg["from"]): raise ValueError("rate_limited")
         self.log.append({k: msg.get(k) for k in
@@ -179,7 +272,17 @@ class TaskBoard:
             raise ValueError(f"invalid_input: {msg['type']} iš būsenos {current}")
         record = self.tasks.setdefault(tid, dict(task))
         record.update({k:v for k,v in task.items() if v is not None})
-        record["status"] = allowed[current]
+        if msg["type"] == "task.progress":
+            progress = msg.get("progress")
+            previous = record.get("progress", 0)
+            if progress is not None:
+                if progress < previous:
+                    raise ValueError("invalid_input: progress negali mažėti")
+                record["progress"] = progress
+        next_status = allowed[current]
+        if msg["type"] == "result.verify" and (msg.get("verified") is False):
+            next_status = "verification_failed"
+        record["status"] = next_status
         return record
 
 class Agent:

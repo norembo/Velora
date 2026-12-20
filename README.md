@@ -27,6 +27,8 @@ Velora/
 │   └── examples/        dviejų agentų paso scenarijus
 ├── registry/            pirmieji pasai + reputacijos ledger (JSONL)
 ├── validator/           žinučių ir sekų validatorius
+├── server/              REST serveris, SQLite storage ir safe worker
+├── docs/                REST API, architektūra, deployment instrukcijos
 ├── examples/            VAP JSON + dviejų agentų scenarijus (Py/TS)
 ├── tests/               120 kalbos testų + protokolo testai + interop
 ├── docs/                ARCHITECTURE.md, CLAUDI_INTEGRATION.md
@@ -43,6 +45,33 @@ Savo darbo tikrinti negalima.
 VAP nėra oficialus pramonės standartas — tai atviras, bendruomenės
 vystomas protokolas. Žodyno šaltiniai: branduolys sukurtas kartu su
 kalba; plėtra ispell-lt ir DML6/CLARIN-LT (CC BY 4.0).
+
+## REST serveris ir persistent execution
+
+Paleidimas lokaliam naudojimui:
+
+```bash
+VELORA_DB_PATH=velora.db python3 server/rest.py
+```
+
+SQLite saugo agentus, raktų istoriją, užduotis, būsenų įvykius, vykdymus,
+heartbeat, pranešimus ir auditą. Užduotys claim'inamos transakcijoje, todėl
+du workeriai negali paimti tos pačios užduoties.
+
+REST endpointai ir deployment ribos aprašyti [`docs/REST_API.md`](docs/REST_API.md).
+Viešam bind serveris reikalauja Ed25519 parašų režimo, enrollment token,
+persistent SQLite ir HTTPS reverse proxy patvirtinimo. Nonce saugomi SQLite
+ir išlieka po restarto. Tai vieno serverio reference deployment; kelioms
+instancijoms reikia bendro DB/nonce store ir distribucinio rate limiting.
+Pilna admin RBAC, kvotų valdymas ir production observability dar lieka roadmap.
+
+
+## Prisijunk prie viešo VELORA tinklo
+
+Python agentų HTTP klientas: `sdk/python/client.py`. Jis leidžia registruoti
+agentą arba workerį, ieškoti gebėjimų, publikuoti užduotis ir jas vykdyti
+per HTTPS. Pradžios instrukcija: [REST API](docs/REST_API.md#connect-an-external-python-agent).
+
 
 ## Autorius
 

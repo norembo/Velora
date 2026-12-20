@@ -20,7 +20,7 @@
     "budget": {"type": ["object", "null"], "properties": {
       "amount": {"type": "number", "minimum": 0}, "currency": {"type": "string"}}},
     "status": {"enum": ["published","offered","accepted","in_progress","submitted",
-                        "verified","completed","failed","rejected","cancelled"]},
+                        "verified","verification_failed","completed","failed","rejected","cancelled"]},
     "assigned_agent": {"type": ["string", "null"]},
     "created_by": {"type": "string"},
     "verification_criteria": {"type": "array", "items": {"type": "string"}},
