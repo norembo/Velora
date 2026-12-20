@@ -47,3 +47,27 @@ mean/median and round-trip correctness in benchmark reports.
 This first increment provides the codec, SHA-256 context cache interface and
 transport compression helper. It does not yet implement distributed context
 storage, automatic delta generation, batching, or production token benchmarks.
+
+## Delta and batching
+
+`create_delta(previous, current)` produces a top-level set/delete patch tied
+to the SHA-256 hash of the exact base object. `apply_delta` refuses a mismatched
+base; the caller must request the full state instead. This intentionally avoids
+guessing when peers are out of sync. `batch_messages` groups ordered message
+objects into bounded batches without dropping or reordering them.
+
+These helpers are building blocks only: distributed cache synchronization,
+retention, authorization and network-level negotiation remain deployment work.
+
+## Reproducible benchmark
+
+Install the optional tokenizer and run:
+
+```bash
+python -m pip install -r requirements-token-saver.txt
+python benchmarks/token_saver.py
+```
+
+The script compares the exact same sample payloads with `cl100k_base`.
+It reports bytes and token counts separately. Results depend on the tokenizer
+and corpus; do not extrapolate two samples into a production savings claim.
