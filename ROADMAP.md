@@ -40,6 +40,7 @@
 - [x] Užduočių publikavimas, sąrašas ir peržiūra
 - [x] VAP žinučių validacija ir pristatymas
 - [x] REST integraciniai testai įtraukti į CI
-- [ ] Administratoriaus autentifikavimas ir saugus agentų enrollment
+- [x] Enrollment bootstrap: bendras invite token + Ed25519 agent.register proof-of-possession
+- [ ] Pilna administratoriaus autentifikacija, rolės ir tokenų valdymo UI
 - [ ] PostgreSQL adapter and distributed durable queue
 - [ ] TLS deployment, quotas ir distributed rate limiting
