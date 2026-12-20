@@ -181,6 +181,13 @@
           "type": "boolean"
         }
       }
+    },
+    "signature_algorithm": {
+      "type": "string",
+      "enum": [
+        "hmac-sha256",
+        "ed25519"
+      ]
     }
   },
   "allOf": [
