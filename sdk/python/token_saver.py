@@ -23,13 +23,31 @@ _SHORT_TO_KEY = {v: k for k, v in _KEY_TO_SHORT.items()}
 _FORMAT_KEY = "_velora_compact"
 
 
-def _map(value: Any, mapping: Dict[str, str]) -> Any:
+def _map(value: Any, mapping: Dict[str, str], *, decoding: bool = False) -> Any:
     if isinstance(value, dict):
-        return {mapping.get(k, k): _map(v, mapping) for k, v in value.items()}
+        result = {}
+        for key, item in value.items():
+            if decoding:
+                # A leading '~' escapes literal keys that would otherwise be
+                # mistaken for compact aliases (and keys beginning with '~').
+                if key.startswith("~"):
+                    mapped_key = key[1:]
+                else:
+                    mapped_key = mapping.get(key, key)
+            else:
+                if key in mapping:
+                    mapped_key = mapping[key]
+                elif key in _SHORT_TO_KEY or key.startswith("~"):
+                    mapped_key = "~" + key
+                else:
+                    mapped_key = key
+            if mapped_key in result:
+                raise ValueError("compact key collision")
+            result[mapped_key] = _map(item, mapping, decoding=decoding)
+        return result
     if isinstance(value, list):
-        return [_map(v, mapping) for v in value]
+        return [_map(v, mapping, decoding=decoding) for v in value]
     return value
-
 
 def canonical_json(value: Any) -> bytes:
     """Stable UTF-8 JSON representation suitable for hashing and caching."""
@@ -53,7 +71,7 @@ def decode_compact(data: bytes | str) -> Dict[str, Any]:
     wrapped = json.loads(data)
     if not isinstance(wrapped, dict) or wrapped.get(_FORMAT_KEY) != 1:
         raise ValueError("unsupported VELORA compact format")
-    value = _map(wrapped.get("v"), _SHORT_TO_KEY)
+    value = _map(wrapped.get("v"), _SHORT_TO_KEY, decoding=True)
     if not isinstance(value, dict):
         raise ValueError("invalid compact payload")
     return value
