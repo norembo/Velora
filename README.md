@@ -87,3 +87,8 @@ python3 -m unittest discover -s tests
 ## Autorius
 
 Jonas Edvinas K. ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).
+
+
+## Token Saver (opt-in)
+
+VELORA Token Saver provides reversible compact payload encoding and content-addressed context reuse. See [`docs/TOKEN_SAVER.md`](docs/TOKEN_SAVER.md). Standard VAP JSON remains the compatibility fallback; signed envelopes must not be rewritten after signing.
