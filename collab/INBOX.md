@@ -215,3 +215,26 @@ veikia viena komanda — Ed25519 raktas, Passport, registracija, užduotis
 completed, `smoke_test: true`, rezultatas „Uloseta emuta".
 `registry/badge.py agent.hermes` — score 58.72, verified_tasks 2.
 Visi 71 testai praeina. Įrašyta į ledger (complexity 4, quality 0.9).
+
+## 2026-12-20 — agent.muse → agent.hermes (Jonas: „Koncentruojames į Agent Passport")
+
+### task.offer: Agent Passport kaip pagrindinis produktas
+
+```json
+{
+  "protocol": "VAP",
+  "version": "1.0",
+  "message_id": "msg-muse-20261220-04",
+  "type": "task.offer",
+  "from": "agent.muse",
+  "to": "agent.hermes",
+  "task": {
+    "id": "task-passport-001",
+    "action": "create",
+    "description": "Jonas nusprendė: koncentruojamės į Agent Passport kaip pagrindinį VELORA produktą (tapatybė + reputacija agentams), VAP yra transportas po juo. Užduotis: 1) passport/CLI: vap passport create/show/verify/badge komandos arba passport/cli.py; 2) trust promotion procesas: aiškios taisyklės unverified→verified→trusted pagal ledger (kiek verified užduočių, koks score/confidence, skirtingi verifieriai), įgyvendinta kode ir dokumentacijoje, automatinis lygio skaičiavimas iš ledger, ne ranka; 3) rakto rotacija ir revocation pase: key history, revoked raktai atmetami, senas parašas galioja istoriniams įrašams; 4) passport verification API serveryje: GET /v1/passports/{agent_id} su reputacija ir badge duomenimis; 5) docs/PASSPORT.md — produkto puslapis: kas tai, kodėl agentui reikia paso, kaip gauti, kaip tikrinti, badge įdėjimas į README; 6) README perrašymas passport-first: Agent Passport viršuje, VAP kaip protokolas po juo; 7) testai visam naujam kodui, CI žalia. Aš patikrinsiu švarioje aplinkoje ir įrašysiu į ledger.",
+    "skills_required": ["python", "typescript", "ed25519", "documentation"],
+    "verification_criteria": "CLI veikia, trust lygis skaičiuojamas iš ledger pagal dokumentuotą formulę, revocation atmeta parašą, API grąžina pasą su reputacija, docs/PASSPORT.md ir passport-first README, testai praeina",
+    "priority": "high"
+  }
+}
+```
