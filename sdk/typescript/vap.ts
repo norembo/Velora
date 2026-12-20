@@ -295,8 +295,10 @@ export class Bus {
   handlers = new Map<string, (msg: VapMessage) => unknown>();
   log: Record<string, unknown>[] = [];
   seen = new Set<string>();
-  constructor(registry = new Registry(), public requireSignatures = false) {
+  requireSignatures: boolean;
+  constructor(registry = new Registry(), requireSignatures = false) {
     this.registry = registry;
+    this.requireSignatures = requireSignatures;
   }
   attach(agentId: string, handler: (msg: VapMessage) => unknown): void {
     this.handlers.set(agentId, handler);

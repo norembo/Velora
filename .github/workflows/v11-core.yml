@@ -37,4 +37,4 @@ jobs:
       - name: Run TypeScript regression tests
         run: node --experimental-strip-types tests/vap_typescript.test.mjs && node --experimental-strip-types tests/passport_typescript.test.mjs
       - name: Check TypeScript SDK syntax
-        run: node --experimental-strip-types --check sdk/typescript/vap.ts && node --experimental-strip-types --check passport/passport.ts
+        run: node --experimental-strip-types --input-type=module -e 'await import("./sdk/typescript/vap.ts"); await import("./passport/passport.ts")'

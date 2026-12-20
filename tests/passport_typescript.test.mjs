@@ -32,7 +32,8 @@ assert.throws(() => registry.register({ id: "agent.a", name: "A",
   public_key: publicPem, status: "active" }), /agent_suspended/);
 await assert.rejects(() => secureBus.sendAsync(secureMsg),
   /sender is not active/);
-\nconst ledger = Ledger.genesis("2026-12-20T00:00:00Z");
+
+const ledger = Ledger.genesis("2026-12-20T00:00:00Z");
 for (let i = 0; i < 3; i++) {
   ledger.appendOutcome({ task_id: `a-${i}`, worker: "agent.a",
     verifier: "agent.b", action: "check", outcome: "verified",
