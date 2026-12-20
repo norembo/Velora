@@ -40,3 +40,13 @@
 ## Privatumas
 - Žinutėse jokių slaptažodžių, kodų, raktų, asmens duomenų.
 - `context` lauke tik tai, ko reikia užduočiai.
+
+
+## Ed25519 ir reputacijos manipuliavimo aptikimas (1.1)
+- SDK palaiko Ed25519 `sign_ed25519` / `verify_ed25519`.
+- Parašas koduojamas Base64, algoritmas nurodomas `ed25519`.
+- Transportas privalo atskirai įjungti parašų enforcement.
+- Passport žymi abipusio dominavimo tikrinimo poras (min. 3 patvirtinimai
+  kiekviena kryptimi ir ≥60 % dalis abiem pusėms); jų tarpusavio įrašai
+  reputacijos formulėje sveriami 0.1×.
+- Žymėjimas yra rizikos signalas, ne automatinis kaltės sprendimas.
