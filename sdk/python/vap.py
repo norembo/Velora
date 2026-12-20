@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VAP 1.0 Python SDK: validacija, agentai, registras, in-memory bus,
 užduočių lifecycle, HMAC parašai, replay apsauga. Be išorinių priklausomybių."""
-import hashlib, hmac, json, math, re, secrets, time
+import base64, hashlib, hmac, json, math, re, secrets, time
 from datetime import datetime, timezone
 
 CANONICAL_TYPES = {
@@ -123,6 +123,52 @@ def verify_signature(msg, key):
     expected = hmac.new(key.encode(), canonical(msg).encode(),
                         hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected)
+
+
+def sign_ed25519(msg, private_key):
+    """Sign a VAP message. private_key is PEM, raw 32 bytes, or base64."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    except ImportError as exc:
+        raise RuntimeError("Ed25519 requires: pip install cryptography") from exc
+    if isinstance(private_key, str):
+        raw = private_key.encode()
+        key = (serialization.load_pem_private_key(raw, password=None)
+               if raw.startswith(b"-----BEGIN") else
+               Ed25519PrivateKey.from_private_bytes(base64.b64decode(raw)))
+    else:
+        key = Ed25519PrivateKey.from_private_bytes(private_key)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("private_key must be Ed25519")
+    unsigned = {k: v for k, v in msg.items()
+                if k not in ("signature", "signature_algorithm")}
+    return {**unsigned,
+            "signature": base64.b64encode(
+                key.sign(canonical(unsigned).encode("utf-8"))).decode("ascii"),
+            "signature_algorithm": "ed25519"}
+
+
+def verify_ed25519(msg, public_key):
+    """Verify Ed25519 signature; invalid input or signature returns False."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        signature = base64.b64decode(msg.get("signature", ""), validate=True)
+        if isinstance(public_key, str):
+            raw = public_key.encode()
+            key = (serialization.load_pem_public_key(raw)
+                   if raw.startswith(b"-----BEGIN") else
+                   Ed25519PublicKey.from_public_bytes(base64.b64decode(raw)))
+        else:
+            key = Ed25519PublicKey.from_public_bytes(public_key)
+        if not isinstance(key, Ed25519PublicKey): return False
+        unsigned = {k: v for k, v in msg.items()
+                    if k not in ("signature", "signature_algorithm")}
+        key.verify(signature, canonical(unsigned).encode("utf-8"))
+        return msg.get("signature_algorithm") == "ed25519"
+    except Exception:
+        return False
 
 class ReplayGuard:
     def __init__(self): self.seen = set()
