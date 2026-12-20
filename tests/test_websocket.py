@@ -42,6 +42,13 @@ class WebSocketAuthTests(unittest.TestCase):
         self.assertTrue(_verify_challenge_response(
             self.app, self.agent_id, challenge, proof))
 
+    def test_non_object_auth_body_is_rejected(self):
+        proof = sign_ed25519(
+            {**_challenge_message(self.agent_id, "challenge"), "body": "not-an-object"},
+            self.private)
+        self.assertFalse(_verify_challenge_response(
+            self.app, self.agent_id, "challenge", proof))
+
     def test_wrong_challenge_is_rejected(self):
         proof = sign_ed25519(_challenge_message(self.agent_id, "other"), self.private)
         self.assertFalse(_verify_challenge_response(
