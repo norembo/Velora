@@ -170,7 +170,12 @@ class VAPApplication:
             task_id = payload.get("task_id")
             if task_id and not self.store.get_task(task_id):
                 return 404, {"error": "not_found"}
-            self.store.heartbeat(worker_id, task_id, int(payload.get("lease_seconds", 300)), payload.get("status", "running"), payload.get("detail"))
+            try:
+                self.store.heartbeat(worker_id, task_id, int(payload.get("lease_seconds", 300)), payload.get("status", "running"), payload.get("detail"))
+            except PermissionError as exc:
+                return 403, {"error": "forbidden", "message": str(exc)}
+            except (ValueError, TypeError) as exc:
+                return 400, {"error": "invalid_input", "message": str(exc)}
             return 200, {"worker_id": worker_id, "heartbeat": True}
 
         if path == "/v1/tasks/claim" and method == "POST":
@@ -181,7 +186,10 @@ class VAPApplication:
             if not worker or not worker.get("worker") or worker.get("status", "active") != "active":
                 return 403, {"error": "forbidden", "message": "registered worker required"}
             self.store.recover_expired()
-            task = self.store.claim_task(worker_id, payload.get("action"), int(payload.get("lease_seconds", 300)))
+            try:
+                task = self.store.claim_task(worker_id, payload.get("action"), int(payload.get("lease_seconds", 300)))
+            except (ValueError, TypeError) as exc:
+                return 400, {"error": "invalid_input", "message": str(exc)}
             return (200, {"task": task}) if task else (204, {})
 
         if path.startswith("/v1/tasks/") and path.endswith("/history") and method == "GET":
