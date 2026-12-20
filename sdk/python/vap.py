@@ -187,31 +187,56 @@ class RateLimiter:
         hits.append(now); self.hits[sender] = hits; return True
 
 class Registry:
-    """In-memory agentų registras (reference implementation)."""
+    """In-memory agentų registras su viešųjų raktų atšaukimu."""
     def __init__(self): self.agents = {}
     def register(self, agent):
         errors = validate_agent(agent)
         if errors: raise ValueError("; ".join(errors))
         self.agents[agent["id"]] = dict(agent)
         return agent
+    def revoke_key(self, agent_id):
+        agent = self.agents.get(agent_id)
+        if not agent: raise ValueError("not_found")
+        agent["status"] = "suspended"
+        return agent
+    def rotate_key(self, agent_id, public_key):
+        agent = self.agents.get(agent_id)
+        if not agent: raise ValueError("not_found")
+        if not public_key: raise ValueError("public_key privalomas")
+        agent["public_key"] = public_key
+        agent["status"] = "active"
+        return agent
     def discover(self, capability=None, availability=None):
         out = []
         for a in self.agents.values():
+            if a.get("status", "active") != "active": continue
             if capability and capability not in a.get("capabilities", []): continue
             if availability and a.get("availability") != availability: continue
             out.append(a)
         return out
 
 class Bus:
-    """In-memory transportas: pristato žinutes registruotiems agentams."""
-    def __init__(self, registry=None):
+    """In-memory transportas. require_signatures=True įjungia Ed25519 enforcement."""
+    def __init__(self, registry=None, require_signatures=False):
         self.registry = registry or Registry()
         self.handlers, self.log = {}, []
         self.replay, self.rate = ReplayGuard(), RateLimiter()
+        self.require_signatures = require_signatures
     def attach(self, agent_id, handler): self.handlers[agent_id] = handler
+    def _authenticate(self, msg):
+        if not self.require_signatures: return
+        if msg.get("signature_algorithm") != "ed25519" or not msg.get("signature"):
+            raise ValueError("unauthorized: Ed25519 signature required")
+        agent = self.registry.agents.get(msg.get("from"))
+        if not agent or agent.get("status", "active") != "active":
+            raise ValueError("unauthorized: sender is not active")
+        public_key = agent.get("public_key")
+        if not public_key or not verify_ed25519(msg, public_key):
+            raise ValueError("unauthorized: invalid Ed25519 signature")
     def send(self, msg):
         errors = validate(msg)
         if errors: raise ValueError("; ".join(errors))
+        self._authenticate(msg)
         if not self.replay.check(msg): raise ValueError("replay_detected")
         if not self.rate.allow(msg["from"]): raise ValueError("rate_limited")
         self.log.append({k: msg.get(k) for k in
