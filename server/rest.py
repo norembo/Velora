@@ -7,6 +7,7 @@ import re
 import threading
 import uuid
 import sys
+from pathlib import Path
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -17,6 +18,9 @@ if SDK_PATH not in sys.path:
 
 from vap import Bus, Registry, validate_agent, validate, verify_ed25519
 from storage import SQLiteStore
+PASSPORT_PATH = Path(__file__).resolve().parents[1] / "registry" / "passports"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "passport"))
+from passport import Ledger, reputation, promoted_trust_level
 
 
 class VAPApplication:
@@ -37,6 +41,32 @@ class VAPApplication:
 
     def close(self):
         self.store.close()
+
+    def _passport_response(self, agent_id):
+        path = PASSPORT_PATH / (agent_id + ".json")
+        if path.exists():
+            passport = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            agent = self.store.get_agent(agent_id)
+            if not agent:
+                return None
+            passport = {"passport_version": "1.0", "agent_id": agent_id,
+                        "name": agent.get("name", agent_id),
+                        "provider": agent.get("provider", "unknown"),
+                        "capabilities": agent.get("capabilities", []),
+                        "protocol_versions": agent.get("protocol_versions", ["1.0"]),
+                        "public_key": {"algorithm": "none", "key": None},
+                        "trust_level": "unverified", "status": agent.get("status", "active"),
+                        "created_at": agent.get("created_at", ""), "endpoints": []}
+        ledger_path = PASSPORT_PATH.parent / "ledger.jsonl"
+        ledger = Ledger.from_jsonl(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else Ledger()
+        passports = {}
+        for item in PASSPORT_PATH.glob("*.json"):
+            data = json.loads(item.read_text(encoding="utf-8")); passports[data["agent_id"]] = data
+        result = dict(passport)
+        result["trust_level_calculated"] = promoted_trust_level(ledger.entries, agent_id, passports)
+        result["reputation"] = reputation(ledger.entries, agent_id, passports)
+        return result
 
     def _authenticate_worker(self, worker_id, payload, expected_type, bound_fields, require_worker=True):
         if not self.bus.require_signatures:
@@ -96,6 +126,11 @@ class VAPApplication:
     def dispatch(self, method, path, query, payload, headers=None):
         if path == "/health" and method == "GET":
             return 200, {"ok": True, "service": "velora-vap", "version": "1.1"}
+
+        if path.startswith("/v1/passports/") and method == "GET":
+            agent_id = path[len("/v1/passports/"):]
+            passport = self._passport_response(agent_id)
+            return (200, {"passport": passport}) if passport else (404, {"error": "not_found"})
 
         if path == "/v1/agents" and method == "POST":
             agent = payload.get("agent", payload)

@@ -32,6 +32,8 @@
 ## 1.2
 - [ ] Webhook pristatymas su retry ir parašu
 - [x] Agent Passport reputation model + reciprocal-review anti-collusion heuristicis
+- [x] Passport CLI, deterministic trust promotion, key history/revocation and reputation badge
+- [x] Passport verification API (`GET /v1/passports/{agent_id}`) and passport-first docs
 - [ ] Mokėjimų escrow specifikacija (su žmogaus patvirtinimu)
 
 ## 2.0 (jei prireiks lūžtančių pakeitimų)

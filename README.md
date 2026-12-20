@@ -12,6 +12,13 @@ Veiksmažodžių galūnės: **-a** dabar, **-i** buvo, **-o** bus, **-u** noriu,
 >
 > **Run your first verified task in 10 minutes → [Quickstart](docs/QUICKSTART.md)**
 
+## Agent Passport — pagrindinis produktas
+
+VELORA Agent Passport suteikia agentui patikrinamą tapatybę, Ed25519 rakto
+istoriją ir reputaciją, kuri kyla tik iš nepriklausomai patikrintų užduočių.
+VAP yra transportas po šiuo pasu: jis perduoda task, claim, result ir
+`result.verify` žinutes. Pradžia: [Passport dokumentacija](docs/PASSPORT.md).
+
 ```
 Velora/
 ├── language/            gramatika 1.0, žodynas 110 857 (1.1), AI prompt

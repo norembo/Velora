@@ -87,7 +87,88 @@ def validate_passport(p):
         errors.append(f"trust_level turi būti vienas iš {TRUST_LEVELS}")
     if p.get("status") not in ("active", "pending", "suspended"):
         errors.append("status: active|pending|suspended")
+    history = p.get("key_history", [])
+    if not isinstance(history, list):
+        errors.append("key_history turi būti sąrašas")
+    else:
+        active = [k for k in history if isinstance(k, dict) and k.get("status") == "active"]
+        for key in history:
+            if not isinstance(key, dict) or not key.get("key_id") or not key.get("key"):
+                errors.append("key_history įrašas turi turėti key_id ir key")
+            elif key.get("status") not in ("active", "rotated", "revoked"):
+                errors.append("key_history status: active|rotated|revoked")
+        if pk.get("algorithm") != "none" and history and len(active) != 1:
+            errors.append("key_history turi turėti tik vieną active raktą")
+        if active and active[0].get("key") != pk.get("key"):
+            errors.append("public_key turi sutapti su active key_history raktu")
     return errors
+
+
+def promoted_trust_level(entries, agent_id, passports=None, now=None):
+    """Calculate trust promotion from verified work, never from self-claims.
+
+    Verified: 3 verified tasks, score >= 65, confidence >= .4, two verifiers.
+    Trusted: 10 verified tasks, score >= 80, confidence >= .7, three verifiers.
+    """
+    passports = passports or {}
+    rep = reputation(entries, agent_id, passports, now=now)
+    verified = [e for e in entries if e.get("type") == "task_outcome"
+                and e.get("worker") == agent_id and e.get("outcome") == "verified"]
+    verifiers = {e.get("verifier") for e in verified if e.get("verifier")}
+    if len(verified) >= 10 and len(verifiers) >= 3 and rep["score"] >= 80 and rep["confidence"] >= .7:
+        return "trusted"
+    if len(verified) >= 3 and len(verifiers) >= 2 and rep["score"] >= 65 and rep["confidence"] >= .4:
+        return "verified"
+    return "unverified"
+
+
+def rotate_passport_key(passport, key_id, public_key, created_at=None):
+    """Rotate the passport key while retaining old keys for audit verification."""
+    if not key_id or not public_key:
+        raise ValueError("key_id and public_key are required")
+    history = list(passport.get("key_history", []))
+    current = passport.get("public_key") or {}
+    if current.get("key") and not any(k.get("key") == current.get("key") for k in history):
+        history.append({"key_id": "legacy", "algorithm": current.get("algorithm", "ed25519"),
+                        "key": current["key"], "status": "rotated", "created_at": passport.get("created_at", _now())})
+    for key in history:
+        if key.get("status") == "active":
+            key["status"] = "rotated"
+    history.append({"key_id": key_id, "algorithm": "ed25519", "key": public_key,
+                    "status": "active", "created_at": created_at or _now()})
+    passport["key_history"] = history
+    passport["public_key"] = {"algorithm": "ed25519", "key": public_key}
+    errors = validate_passport(passport)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return passport
+
+
+def revoke_passport_key(passport, key_id, revoked_at=None):
+    history = passport.get("key_history", [])
+    found = False
+    for key in history:
+        if key.get("key_id") == key_id:
+            key["status"] = "revoked"
+            key["revoked_at"] = revoked_at or _now()
+            found = True
+    if not found:
+        raise ValueError("key_id not found")
+    active = [k for k in history if k.get("status") == "active"]
+    if not active:
+        passport["public_key"] = {"algorithm": "none", "key": None}
+    return passport
+
+
+def passport_key(passport, key_id=None, historical=False):
+    """Return an active key, or a historical key only when explicitly asked."""
+    history = passport.get("key_history", [])
+    if key_id:
+        for key in history:
+            if key.get("key_id") == key_id and (historical or key.get("status") == "active"):
+                return key.get("key")
+        return None
+    return (passport.get("public_key") or {}).get("key")
 
 
 # ---------------------------------------------------------------- ledger

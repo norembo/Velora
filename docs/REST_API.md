@@ -88,6 +88,7 @@ rotate it if exposed.
 | POST | `/v1/tasks/{task_id}/cancel` | Cancel by creator or assigned worker |
 | GET | `/v1/tasks/{task_id}/history` | Read append-only status history |
 | GET | `/v1/agents/{agent_id}/tasks` | Read agent task history |
+| GET | `/v1/passports/{agent_id}` | Read passport, calculated trust and reputation |
 | POST | `/v1/messages` | Validate and deliver a VAP message |
 
 All request and response bodies are JSON. Request bodies are limited to 1 MiB.
