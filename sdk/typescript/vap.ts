@@ -120,6 +120,47 @@ export function make(type: VapType, from: string, to: string,
     timestamp: new Date().toISOString(), ...extra };
 }
 
+function pemToDer(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** Ed25519 signing with PKCS#8 PEM private key; requires WebCrypto Ed25519. */
+export async function signEd25519(msg: Record<string, unknown>,
+    privateKeyPem: string): Promise<Record<string, unknown>> {
+  if (!globalThis.crypto?.subtle) throw new Error("webcrypto_unavailable");
+  const key = await globalThis.crypto.subtle.importKey(
+    "pkcs8", pemToDer(privateKeyPem), { name: "Ed25519" }, false, ["sign"]);
+  const unsigned = { ...msg };
+  delete unsigned.signature; delete unsigned.signature_algorithm;
+  const signature = await globalThis.crypto.subtle.sign(
+    "Ed25519", key, new TextEncoder().encode(canonical(unsigned)));
+  return { ...unsigned, signature: toBase64(new Uint8Array(signature)),
+           signature_algorithm: "ed25519" };
+}
+
+/** Verify Ed25519 with SPKI PEM public key; malformed input returns false. */
+export async function verifyEd25519(msg: Record<string, unknown>,
+    publicKeyPem: string): Promise<boolean> {
+  if (!msg.signature || msg.signature_algorithm !== "ed25519" ||
+      !globalThis.crypto?.subtle) return false;
+  try {
+    const key = await globalThis.crypto.subtle.importKey(
+      "spki", pemToDer(publicKeyPem), { name: "Ed25519" }, false, ["verify"]);
+    const unsigned = { ...msg };
+    delete unsigned.signature; delete unsigned.signature_algorithm;
+    const binary = atob(String(msg.signature));
+    const signature = Uint8Array.from(binary, c => c.charCodeAt(0));
+    return await globalThis.crypto.subtle.verify(
+      "Ed25519", key, signature, new TextEncoder().encode(canonical(unsigned)));
+  } catch { return false; }
+}
 
 
 function stableValue(value: unknown): unknown {
