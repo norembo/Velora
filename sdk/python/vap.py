@@ -100,8 +100,8 @@ def validate_agent(agent):
 
 def make(type_, from_, to, reply_to=None, **kw):
     msg = {"protocol":"VAP","version":"1.0",
-           "message_id":f"msg-{secrets.token_hex(6)}","type":type_,
-           "from":from_,"to":to,"nonce":secrets.token_hex(12),
+           "message_id":f"msg-{secrets.token_hex(12)}","type":type_,
+           "from":from_,"to":to,"nonce":secrets.token_hex(16),
            "timestamp":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if reply_to: msg["reply_to"] = reply_to
     msg.update(kw)
