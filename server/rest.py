@@ -5,8 +5,13 @@ import os
 import re
 import threading
 import uuid
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+
+SDK_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "sdk", "python"))
+if SDK_PATH not in sys.path:
+    sys.path.insert(0, SDK_PATH)
 
 from vap import Bus, Registry, validate_agent, validate
 
@@ -59,6 +64,9 @@ class VAPApplication:
                     return 401, {"error": "unauthorized", "message": "signed task.publish envelope required"}
                 if envelope.get("type") != "task.publish" or envelope.get("task") != task:
                     return 400, {"error": "invalid_input", "message": "signed envelope task must match request task"}
+                envelope_errors = validate(envelope)
+                if envelope_errors:
+                    return 400, {"error": "invalid_input", "details": envelope_errors}
                 try:
                     self.bus._authenticate(envelope)
                 except ValueError as exc:
@@ -169,9 +177,10 @@ def create_server(host="127.0.0.1", port=8787, app=None):
 if __name__ == "__main__":
     host = os.getenv("VELORA_HOST", "127.0.0.1")
     port = int(os.getenv("VELORA_PORT", "8787"))
-    server = create_server(host, port)
+    app = VAPApplication()
+    server = create_server(host, port, app)
     print(f"VELORA VAP REST listening on http://{host}:{port}")
-    print(f"Ed25519 enforcement: {'ON' if server.RequestHandlerClass.__name__ and os.getenv('VELORA_REQUIRE_SIGNATURES') == '1' else 'OFF'}")
+    print(f"Ed25519 enforcement: {'ON' if app.bus.require_signatures else 'OFF'}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
