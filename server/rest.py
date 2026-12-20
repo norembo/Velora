@@ -107,8 +107,11 @@ class VAPApplication:
             sender = self.registry.agents.get(msg.get("from"))
             if not sender or sender.get("status", "active") != "active":
                 return 401, {"error": "unauthorized", "message": "sender is not active"}
-            if msg.get("to") not in self.registry.agents:
-                return 404, {"error": "not_found", "message": "recipient is not registered"}
+            recipient = self.registry.agents.get(msg.get("to"))
+            if not recipient or recipient.get("status", "active") != "active":
+                return 404, {"error": "not_found", "message": "recipient is not active"}
+            if msg.get("to") not in self.bus.handlers:
+                return 503, {"error": "busy", "message": "recipient has no connected handler"}
             try:
                 result = self.bus.send(msg)
             except ValueError as exc:
