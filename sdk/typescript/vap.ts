@@ -258,7 +258,14 @@ export class Registry {
   register(agent: VapAgent): VapAgent {
     const errors = validateAgent(agent);
     if (errors.length) throw new Error(errors.join("; "));
-    this.agents.set(agent.id, { ...agent });
+    const existing = this.agents.get(agent.id);
+    if (existing?.status === "suspended")
+      throw new Error("agent_suspended: use an administrator-approved recovery flow");
+    if (existing && existing.public_key !== agent.public_key)
+      throw new Error("key_change_requires_rotateKey");
+    this.agents.set(agent.id, existing
+      ? { ...existing, ...agent, status: existing.status ?? "active" }
+      : { ...agent });
     return agent;
   }
   revokeKey(agentId: string): VapAgent {
