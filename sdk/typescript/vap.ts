@@ -83,16 +83,38 @@ export function validate(msg: Partial<VapMessage>, warnings?: string[]): string[
     errors.push("result.submit reikia result");
   if ((t === "task.fail" || t === "task.error") && (!msg.error?.code || !msg.error?.message))
     errors.push("task.fail reikia error.code ir error.message");
-  if (t === "payment.confirm" && msg.payment?.human_approved !== true)
-    errors.push("needs_human_approval: payment.confirm be žmogaus patvirtinimo");
+  if (t === "payment.confirm" || t === "payment.request") {
+    if (msg.payment?.amount === undefined || !msg.payment?.currency)
+      errors.push("payment reikia amount ir currency");
+    if (t === "payment.confirm" && msg.payment?.human_approved !== true)
+      errors.push("needs_human_approval: payment.confirm be žmogaus patvirtinimo");
+  }
+  const validPriorities = ["low", "normal", "high", "urgent"];
+  if (msg.priority !== undefined && !validPriorities.includes(msg.priority))
+    errors.push("blogas priority");
+  if (msg.progress !== undefined && (!Number.isFinite(msg.progress) || msg.progress < 0 || msg.progress > 100))
+    errors.push("progress turi būti 0-100");
+  if ((t === "task.fail" || t === "task.error") && msg.error?.code &&
+      !["invalid_input","unsupported_version","unknown_action","unsupported_language",
+        "unauthorized","forbidden","replay_detected","rate_limited","busy",
+        "deadline_exceeded","needs_human_approval","verification_failed",
+        "not_found","internal_error"].includes(msg.error.code))
+    errors.push(`nežinomas error.code ${msg.error.code}`);
   return errors;
 }
 
 export function make(type: VapType, from: string, to: string,
                      extra: Partial<VapMessage> = {}): VapMessage {
+  const randomHex = (bytes: number): string => {
+    const data = new Uint8Array(bytes);
+    if (!globalThis.crypto?.getRandomValues)
+      throw new Error("secure_random_unavailable");
+    globalThis.crypto.getRandomValues(data);
+    return [...data].map(v => v.toString(16).padStart(2, "0")).join("");
+  };
   return { protocol: "VAP", version: "1.0",
-    message_id: `msg-${Math.random().toString(16).slice(2, 14)}`,
-    type, from, to, nonce: Math.random().toString(16).slice(2, 14),
+    message_id: `msg-${randomHex(12)}`,
+    type, from, to, nonce: randomHex(16),
     timestamp: new Date().toISOString(), ...extra };
 }
 
