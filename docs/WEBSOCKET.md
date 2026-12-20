@@ -72,3 +72,21 @@ WebSocket server instances against the same agent identities: the in-memory
 connection map is not distributed. A production multi-node deployment needs
 shared presence/pub-sub, distributed connection routing, quotas and
 operational monitoring. The REST API remains available if WebSocket is down.
+
+## Token Saver compact frames
+
+The Python client advertises `velora-compact-v1` inside its signed
+WebSocket challenge proof. The server accepts the capability only after
+verifying that proof and echoes the negotiated capability in the ready frame.
+If the capability is not agreed, both sides use legacy text JSON.
+
+When negotiated, VAP envelopes are encoded losslessly with the compact codec
+and sent as WebSocket binary frames. The server decodes the exact original
+envelope before calling the normal VAP dispatcher, so Ed25519 verification
+still runs against the original canonical message. The encoding is a wire
+representation, not a change to the signed message. Binary compact frames from
+a peer that did not negotiate support are rejected.
+
+This is opt-in and currently implemented by the Python WebSocket client and
+reference server. Other SDKs must implement the same capability and frame
+rules before claiming support.
