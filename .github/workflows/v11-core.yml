@@ -22,6 +22,8 @@ jobs:
         run: python -m py_compile sdk/python/vap.py validator/validate.py
       - name: Validate protocol JSON schemas
         run: python -m json.tool protocol/MESSAGE_SCHEMA.json > /dev/null && python -m json.tool protocol/AGENT_SCHEMA.json > /dev/null && python -m json.tool protocol/TASK_SCHEMA.json > /dev/null
+      - name: Run Python to TypeScript interoperability check
+        run: python tests/interop_check.py
 
   typescript-core:
     runs-on: ubuntu-latest
