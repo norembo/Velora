@@ -208,6 +208,42 @@ def _event_value(entry):
     return -1.5 * c               # verification_rejected
 
 
+
+def analyze_collusion(entries, min_each=3, share_threshold=0.60):
+    """Detect reciprocal, dominant verification between agent pairs."""
+    from collections import Counter
+    by_worker, directed, agents = Counter(), Counter(), set()
+    for e in entries:
+        if e.get("type") != "task_outcome" or e.get("outcome") != "verified":
+            continue
+        worker, verifier = e.get("worker"), e.get("verifier")
+        if not worker or not verifier or worker == verifier:
+            continue
+        by_worker[worker] += 1
+        directed[(worker, verifier)] += 1
+        agents.update((worker, verifier))
+    flagged = []
+    ordered = sorted(agents)
+    for i, a in enumerate(ordered):
+        for b in ordered[i + 1:]:
+            a_by_b, b_by_a = directed[(a, b)], directed[(b, a)]
+            if a_by_b < min_each or b_by_a < min_each:
+                continue
+            a_share, b_share = a_by_b / by_worker[a], b_by_a / by_worker[b]
+            if a_share >= share_threshold and b_share >= share_threshold:
+                flagged.append({"agent_a": a, "agent_b": b,
+                    "a_verified_by_b": a_by_b, "b_verified_by_a": b_by_a,
+                    "a_share": round(a_share, 4), "b_share": round(b_share, 4)})
+    return {"flagged_pairs": flagged,
+            "agents": sorted({x for pair in flagged
+                              for x in (pair["agent_a"], pair["agent_b"])})}
+
+
+def _is_collusive_pair(a, b, analysis):
+    pair = tuple(sorted((a or "", b or "")))
+    return any((p["agent_a"], p["agent_b"]) == pair
+               for p in analysis["flagged_pairs"])
+
 def reputation(entries, agent_id, passports=None, now=None):
     """Reputacija tik iš ledger įrašų, kuriuose agentas buvo vykdytojas.
 
@@ -219,6 +255,8 @@ def reputation(entries, agent_id, passports=None, now=None):
     now_dt = _parse_ts(now) if now else datetime.now(timezone.utc)
     raw, weighted_events = 0.0, 0.0
     counts = {"verified": 0, "failed": 0, "verification_rejected": 0}
+    collusion = analyze_collusion(entries)
+    collusion_adjusted_events = 0
     for e in entries:
         if e.get("type") != "task_outcome" or e.get("worker") != agent_id:
             continue
@@ -226,6 +264,9 @@ def reputation(entries, agent_id, passports=None, now=None):
         verifier_passport = passports.get(e.get("verifier")) or {}
         weight = VERIFIER_WEIGHT.get(
             verifier_passport.get("trust_level"), 0.25)
+        if e.get("outcome") == "verified" and _is_collusive_pair(agent_id, e.get("verifier"), collusion):
+            weight *= 0.1
+            collusion_adjusted_events += 1
         age_days = max(0.0, (now_dt - _parse_ts(e["timestamp"])
                              ).total_seconds() / 86400)
         decay = 0.5 ** (age_days / HALF_LIFE_DAYS)
@@ -245,7 +286,10 @@ def reputation(entries, agent_id, passports=None, now=None):
         level = "building"
     return {"agent_id": agent_id, "score": round(score, 2),
             "raw": round(raw, 4), "confidence": round(confidence, 4),
-            "level": level, "counts": counts}
+            "level": level, "counts": counts,
+            "collusion_flags": [pair for pair in collusion["flagged_pairs"]
+                                if agent_id in (pair["agent_a"], pair["agent_b"])],
+            "collusion_adjusted_events": collusion_adjusted_events}
 
 
 def _parse_ts(ts):
