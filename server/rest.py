@@ -37,12 +37,12 @@ class VAPApplication:
     def close(self):
         self.store.close()
 
-    def _authenticate_worker(self, worker_id, payload, expected_type, bound_fields):
+    def _authenticate_worker(self, worker_id, payload, expected_type, bound_fields, require_worker=True):
         if not self.bus.require_signatures:
             return True
         auth = payload.get("auth")
         worker = self.store.get_agent(worker_id) if worker_id else None
-        if not worker or worker.get("worker") is not True or worker.get("status", "active") != "active":
+        if not worker or (require_worker and worker.get("worker") is not True) or worker.get("status", "active") != "active":
             return False
         if not isinstance(auth, dict) or auth.get("type") != expected_type or auth.get("from") != worker_id:
             return False
