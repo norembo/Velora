@@ -11,7 +11,7 @@ export type VapType =
 export interface VapAgent {
   id: string; name: string; version: string; provider?: string;
   capabilities: string[]; protocol_versions: string[];
-  public_key?: string | null; auth?: { method: string };
+  public_key?: string | null; status?: "active" | "suspended"; auth?: { method: string };
   endpoints?: { transport: string; url?: string }[];
   availability?: string; trust_level?: string;
 }
@@ -261,24 +261,40 @@ export class Registry {
     this.agents.set(agent.id, { ...agent });
     return agent;
   }
+  revokeKey(agentId: string): VapAgent {
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error("not_found");
+    agent.status = "suspended";
+    return agent;
+  }
+  rotateKey(agentId: string, publicKeyPem: string): VapAgent {
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error("not_found");
+    if (!publicKeyPem) throw new Error("public_key_required");
+    agent.public_key = publicKeyPem;
+    agent.status = "active";
+    return agent;
+  }
   discover(capability?: string, availability?: string): VapAgent[] {
     return [...this.agents.values()].filter(a =>
+      (a.status ?? "active") === "active" &&
       (!capability || a.capabilities.includes(capability)) &&
       (!availability || a.availability === availability));
   }
 }
 
 export class Bus {
-  registry = new Registry();
+  registry: Registry;
   handlers = new Map<string, (msg: VapMessage) => unknown>();
   log: Record<string, unknown>[] = [];
   seen = new Set<string>();
+  constructor(registry = new Registry(), public requireSignatures = false) {
+    this.registry = registry;
+  }
   attach(agentId: string, handler: (msg: VapMessage) => unknown): void {
     this.handlers.set(agentId, handler);
   }
-  send(msg: VapMessage): unknown {
-    const errors = validate(msg);
-    if (errors.length) throw new Error(errors.join("; "));
+  private deliver(msg: VapMessage): unknown {
     const key = `${msg.from}|${msg.message_id}|${msg.nonce}`;
     if (this.seen.has(key)) throw new Error("replay_detected");
     this.seen.add(key);
@@ -286,6 +302,28 @@ export class Bus {
                     from: msg.from, to: msg.to, timestamp: msg.timestamp });
     const handler = this.handlers.get(msg.to);
     return handler ? handler(msg) : null;
+  }
+  send(msg: VapMessage): unknown {
+    if (this.requireSignatures)
+      throw new Error("signature_enforcement_requires_sendAsync");
+    const errors = validate(msg);
+    if (errors.length) throw new Error(errors.join("; "));
+    return this.deliver(msg);
+  }
+  async sendAsync(msg: VapMessage): Promise<unknown> {
+    const errors = validate(msg);
+    if (errors.length) throw new Error(errors.join("; "));
+    if (this.requireSignatures) {
+      const sender = this.registry.agents.get(msg.from);
+      if (!sender || (sender.status ?? "active") !== "active")
+        throw new Error("unauthorized: sender is not active");
+      if (msg.signature_algorithm !== "ed25519" || !msg.signature ||
+          !sender.public_key ||
+          !(await verifyEd25519(msg as unknown as Record<string, unknown>,
+                                sender.public_key)))
+        throw new Error("unauthorized: invalid or missing Ed25519 signature");
+    }
+    return this.deliver(msg);
   }
 }
 
