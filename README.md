@@ -23,7 +23,7 @@ Velora/
 ├── sdk/
 │   ├── typescript/      vap.ts
 │   └── python/          vap.py
-├── validator/           žinučių ir sekų validatorius
+├── validator/           žinučių ir sekų validatorius\n├── server/rest.py       VAP REST reference serveris (stdlib)\n├── docs/REST_API.md     REST API endpointai, paleidimas ir ribos
 ├── examples/            VAP JSON + dviejų agentų scenarijus (Py/TS)
 ├── tests/               120 kalbos testų + protokolo testai + interop
 ├── docs/                ARCHITECTURE.md, CLAUDI_INTEGRATION.md
