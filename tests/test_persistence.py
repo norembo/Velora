@@ -55,6 +55,14 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(store.recover_expired(), ["t1"])
         self.assertEqual(store.get_task("t1")["status"], "expired")
 
+    def test_invalid_task_retry_and_timeout_policy_rejected(self):
+        store = SQLiteStore()
+        store.register_agent(agent("agent.owner"))
+        with self.assertRaises(ValueError):
+            store.create_task({"id": "bad-retry", "action": "translate", "created_by": "agent.owner", "max_retries": -1})
+        with self.assertRaises(ValueError):
+            store.create_task({"id": "bad-timeout", "action": "translate", "created_by": "agent.owner", "timeout_seconds": 0})
+
     def test_invalid_lease_duration_rejected(self):
         store = SQLiteStore()
         store.register_agent(agent("agent.owner"))
