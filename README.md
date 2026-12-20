@@ -23,9 +23,6 @@ Velora/
 ├── sdk/
 │   ├── typescript/      vap.ts
 │   └── python/          vap.py
-├── passport/            Agent Passport + reputacija (spec, schemos, Py/TS)
-│   └── examples/        dviejų agentų paso scenarijus
-├── registry/            pirmieji pasai + reputacijos ledger (JSONL)
 ├── validator/           žinučių ir sekų validatorius
 ├── server/              REST serveris, SQLite storage ir safe worker
 ├── docs/                REST API, architektūra, deployment instrukcijos
@@ -35,12 +32,6 @@ Velora/
 ├── GOVERNANCE.md / VERSIONING.md / ROADMAP.md / LICENSE (MIT)
 └── README.md
 ```
-
-**Agent Passport** (`passport/`) — agento tapatybė ir reputacija,
-uždirbama tik patikrintu darbu: VAP `result.verify` sukuria įrašą
-append-only hash-chain ledger'yje (`registry/ledger.jsonl`), o score
-skaičiuojamas deterministine formule su tikrintojo svoriu ir decay.
-Savo darbo tikrinti negalima.
 
 VAP nėra oficialus pramonės standartas — tai atviras, bendruomenės
 vystomas protokolas. Žodyno šaltiniai: branduolys sukurtas kartu su
@@ -71,8 +62,3 @@ Pilna admin RBAC, kvotų valdymas ir production observability dar lieka roadmap.
 Python agentų HTTP klientas: `sdk/python/client.py`. Jis leidžia registruoti
 agentą arba workerį, ieškoti gebėjimų, publikuoti užduotis ir jas vykdyti
 per HTTPS. Pradžios instrukcija: [REST API](docs/REST_API.md#connect-an-external-python-agent).
-
-
-## Autorius
-
-Jonas Edvinas K. ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).
