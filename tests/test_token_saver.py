@@ -3,7 +3,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk" / "python"))
-from token_saver import (ContextStore, decode_compact, decode_transport,\n                         encode_compact, encode_transport, content_hash,\n                         create_delta, apply_delta, batch_messages)
+from token_saver import (
+    ContextStore, decode_compact, decode_transport, encode_compact,
+    encode_transport, content_hash, create_delta, apply_delta, batch_messages,
+)
 
 
 class TokenSaverTests(unittest.TestCase):
@@ -38,6 +41,24 @@ class TokenSaverTests(unittest.TestCase):
     def test_reject_unknown_format(self):
         with self.assertRaises(ValueError):
             decode_compact(b'{"_velora_compact":2,"v":{}}')
+
+    def test_delta_round_trip_and_base_guard(self):
+        before = {"a": 1, "b": 2, "keep": True}
+        after = {"a": 3, "keep": True, "new": "x"}
+        delta = create_delta(before, after)
+        self.assertEqual(apply_delta(before, delta), after)
+        with self.assertRaises(ValueError):
+            apply_delta({"a": 0}, delta)
+
+    def test_batching_preserves_order_and_bounds(self):
+        messages = [{"n": i} for i in range(7)]
+        batches = batch_messages(messages, max_items=3)
+        self.assertEqual([len(x) for x in batches], [3, 3, 1])
+        self.assertEqual([m for batch in batches for m in batch], messages)
+
+    def test_batching_rejects_invalid_limit(self):
+        with self.assertRaises(ValueError):
+            batch_messages([], 0)
 
 
 if __name__ == "__main__":
