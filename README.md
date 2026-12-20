@@ -50,7 +50,8 @@ heartbeat, pranešimus ir auditą. Užduotys claim'inamos transakcijoje, todėl
 du workeriai negali paimti tos pačios užduoties.
 
 REST endpointai ir deployment ribos aprašyti [`docs/REST_API.md`](docs/REST_API.md).
-Šis serveris nėra paruoštas viešam internetui: prieš produkcinį naudojimą
-reikia TLS, pilnos administratoriaus rolėmis grįstos autentifikacijos,
-distribucinio rate limiting ir bendro nonce saugojimo. Registracijos endpointai
-su parašų režimu apsaugoti bendru kvietimo tokenu ir Ed25519 proof-of-possession.
+Viešam bind serveris reikalauja Ed25519 parašų režimo, enrollment token,
+persistent SQLite ir HTTPS reverse proxy patvirtinimo. Nonce saugomi SQLite
+ir išlieka po restarto. Tai vieno serverio reference deployment; kelioms
+instancijoms reikia bendro DB/nonce store ir distribucinio rate limiting.
+Pilna admin RBAC, kvotų valdymas ir production observability dar lieka roadmap.
