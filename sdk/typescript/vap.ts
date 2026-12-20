@@ -100,6 +100,8 @@ export function validate(msg: Partial<VapMessage>, warnings?: string[]): string[
         "deadline_exceeded","needs_human_approval","verification_failed",
         "not_found","internal_error"].includes(msg.error.code))
     errors.push(`nežinomas error.code ${msg.error.code}`);
+  if (t === "result.verify" && typeof msg.verified !== "boolean")
+    errors.push("result.verify reikia boolean verified");
   return errors;
 }
 
@@ -116,6 +118,46 @@ export function make(type: VapType, from: string, to: string,
     message_id: `msg-${randomHex(12)}`,
     type, from, to, nonce: randomHex(16),
     timestamp: new Date().toISOString(), ...extra };
+}
+
+
+export const TASK_TRANSITIONS: Record<string, Record<string, string>> = {
+  "task.publish": { "": "published" },
+  "task.offer": { "": "offered", "published": "offered", "verification_failed": "offered" },
+  "task.accept": { "offered": "accepted", "published": "accepted" },
+  "task.reject": { "offered": "rejected", "published": "rejected" },
+  "task.start": { "accepted": "in_progress" },
+  "task.progress": { "in_progress": "in_progress", "accepted": "in_progress" },
+  "result.submit": { "in_progress": "submitted", "accepted": "submitted" },
+  "task.result": { "in_progress": "submitted", "accepted": "submitted" },
+  "result.verify": { "submitted": "verified" },
+  "task.complete": { "in_progress": "completed", "accepted": "completed", "submitted": "completed" },
+  "task.fail": { "accepted": "failed", "in_progress": "failed", "offered": "failed" },
+  "task.error": { "accepted": "failed", "in_progress": "failed", "offered": "failed" },
+  "task.cancel": { "published": "cancelled", "offered": "cancelled", "accepted": "cancelled", "in_progress": "cancelled" }
+};
+
+export class TaskBoard {
+  tasks = new Map<string, VapTask & { status: string; progress?: number }>();
+  apply(msg: VapMessage): VapTask & { status: string; progress?: number } {
+    const task = msg.task;
+    if (!task?.id) throw new Error("task reikia id");
+    const current = this.tasks.get(task.id)?.status ?? "";
+    const next = TASK_TRANSITIONS[msg.type]?.[current];
+    if (!next) throw new Error(`invalid_input: ${msg.type} iš būsenos ${current || "none"}`);
+    const previous = this.tasks.get(task.id);
+    const record = { ...(previous ?? task), ...task } as VapTask & { status: string; progress?: number };
+    if (msg.type === "task.progress") {
+      if (msg.progress === undefined) throw new Error("task.progress reikia progress");
+      if (msg.progress < (record.progress ?? 0))
+        throw new Error("invalid_input: progress negali mažėti");
+      record.progress = msg.progress;
+    }
+    record.status = msg.type === "result.verify" && msg.verified === false
+      ? "verification_failed" : next;
+    this.tasks.set(task.id, record);
+    return record;
+  }
 }
 
 export class Registry {
