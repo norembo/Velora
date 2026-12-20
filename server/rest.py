@@ -6,6 +6,7 @@ import re
 import threading
 import uuid
 import sys
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -13,13 +14,16 @@ SDK_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "sdk", 
 if SDK_PATH not in sys.path:
     sys.path.insert(0, SDK_PATH)
 
-from vap import Bus, Registry, validate_agent, validate
+from vap import Bus, Registry, validate_agent, validate, verify_ed25519
 from storage import SQLiteStore
 
 
 class VAPApplication:
     def __init__(self, require_signatures=None, db_path=None, store=None):
-        self.store = store or SQLiteStore(db_path or os.getenv("VELORA_DB_PATH", ":memory:"))
+        db_path = db_path or os.getenv("VELORA_DB_PATH", "data/velora.sqlite3")
+        if db_path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        self.store = store or SQLiteStore(db_path)
         self.registry = Registry()
         for agent in self.store.list_agents():
             self.registry.register(agent)
@@ -28,9 +32,39 @@ class VAPApplication:
             if require_signatures is None else require_signatures))
         self.tasks = {}
         self.lock = threading.RLock()
+        self._worker_nonces = {}
 
     def close(self):
         self.store.close()
+
+    def _authenticate_worker(self, worker_id, payload, expected_type, bound_fields):
+        if not self.bus.require_signatures:
+            return True
+        auth = payload.get("auth")
+        worker = self.store.get_agent(worker_id) if worker_id else None
+        if not worker or worker.get("worker") is not True or worker.get("status", "active") != "active":
+            return False
+        if not isinstance(auth, dict) or auth.get("type") != expected_type or auth.get("from") != worker_id:
+            return False
+        if auth.get("signature_algorithm") != "ed25519" or not verify_ed25519(auth, worker.get("public_key") or ""):
+            return False
+        try:
+            stamp = datetime.fromisoformat(auth["timestamp"].replace("Z", "+00:00"))
+            age = abs((datetime.now(timezone.utc) - stamp).total_seconds())
+        except (KeyError, TypeError, ValueError):
+            return False
+        if age > 300 or not auth.get("nonce"):
+            return False
+        for field in bound_fields:
+            if auth.get(field) != payload.get(field):
+                return False
+        nonce_key = (worker_id, auth["nonce"])
+        if nonce_key in self._worker_nonces:
+            return False
+        self._worker_nonces[nonce_key] = stamp.timestamp()
+        cutoff = datetime.now(timezone.utc).timestamp() - 600
+        self._worker_nonces = {k: v for k, v in self._worker_nonces.items() if v >= cutoff}
+        return True
 
     def dispatch(self, method, path, query, payload):
         if path == "/health" and method == "GET":
@@ -115,8 +149,8 @@ class VAPApplication:
         if path == "/v1/workers" and method == "POST":
             worker = payload.get("worker", payload)
             errors = validate_agent(worker)
-            if errors or not worker.get("capabilities"):
-                return 400, {"error": "invalid_input", "details": errors or ["worker.capabilities required"]}
+            if errors or not worker.get("capabilities") or (self.bus.require_signatures and not worker.get("public_key")):
+                return 400, {"error": "invalid_input", "details": errors or ["worker.capabilities and public_key required"]}
             worker["worker"] = True
             with self.lock:
                 try:
@@ -128,6 +162,8 @@ class VAPApplication:
 
         if path.startswith("/v1/workers/") and path.endswith("/heartbeat") and method == "POST":
             worker_id = path[len("/v1/workers/"):-len("/heartbeat")]
+            if not self._authenticate_worker(worker_id, payload, "worker.heartbeat", ("task_id", "lease_seconds", "status", "detail")):
+                return 401, {"error": "unauthorized", "message": "valid worker signature required"}
             worker = self.store.get_agent(worker_id)
             if not worker or not worker.get("worker"):
                 return 403, {"error": "forbidden", "message": "registered worker required"}
@@ -139,6 +175,8 @@ class VAPApplication:
 
         if path == "/v1/tasks/claim" and method == "POST":
             worker_id = payload.get("worker_id")
+            if not self._authenticate_worker(worker_id, payload, "worker.claim", ("action", "lease_seconds")):
+                return 401, {"error": "unauthorized", "message": "valid worker signature required"}
             worker = self.store.get_agent(worker_id) if worker_id else None
             if not worker or not worker.get("worker") or worker.get("status", "active") != "active":
                 return 403, {"error": "forbidden", "message": "registered worker required"}
@@ -158,6 +196,8 @@ class VAPApplication:
 
         if path.startswith("/v1/tasks/") and path.endswith("/complete") and method == "POST":
             task_id = path[len("/v1/tasks/"):-len("/complete")]
+            if not self._authenticate_worker(payload.get("worker_id"), payload, "worker.complete", ("task_id", "result")) or payload.get("task_id") != task_id:
+                return 401, {"error": "unauthorized", "message": "valid worker signature required"}
             try:
                 task = self.store.finish_task(task_id, payload.get("worker_id"), result=payload.get("result"))
             except KeyError:
@@ -168,6 +208,8 @@ class VAPApplication:
 
         if path.startswith("/v1/tasks/") and path.endswith("/fail") and method == "POST":
             task_id = path[len("/v1/tasks/"):-len("/fail")]
+            if not self._authenticate_worker(payload.get("worker_id"), payload, "worker.fail", ("task_id", "error")) or payload.get("task_id") != task_id:
+                return 401, {"error": "unauthorized", "message": "valid worker signature required"}
             try:
                 task = self.store.finish_task(task_id, payload.get("worker_id"), error=payload.get("error") or {"code": "internal_error", "message": "worker failure"})
             except KeyError:
