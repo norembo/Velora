@@ -1,0 +1,102 @@
+"""VELORA Token Saver: lossless compact encoding and context references.
+
+This module never changes a signed VAP envelope. Compact encoding is intended
+for unsigned application payloads or for transport after the signature has been
+verified and the original canonical envelope retained.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import zlib
+from typing import Any, Dict, Optional
+
+# Reversible key dictionary. Unknown keys are preserved verbatim.
+_KEY_TO_SHORT = {
+    "protocol": "p", "type": "t", "message_id": "mid", "from": "f",
+    "to": "to", "timestamp": "ts", "nonce": "n", "body": "b",
+    "task_id": "tid", "created_by": "cb", "capabilities": "cap",
+    "priority": "pri", "description": "d", "input": "in", "output": "out",
+    "status": "s", "result": "r", "context_id": "cid", "context_hash": "ch",
+}
+_SHORT_TO_KEY = {v: k for k, v in _KEY_TO_SHORT.items()}
+_FORMAT_KEY = "_velora_compact"
+
+
+def _map(value: Any, mapping: Dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {mapping.get(k, k): _map(v, mapping) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_map(v, mapping) for v in value]
+    return value
+
+
+def canonical_json(value: Any) -> bytes:
+    """Stable UTF-8 JSON representation suitable for hashing and caching."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def encode_compact(value: Dict[str, Any]) -> bytes:
+    """Encode a JSON object losslessly using reversible short field names."""
+    if not isinstance(value, dict):
+        raise TypeError("VELORA compact payload must be a JSON object")
+    compact = _map(value, _KEY_TO_SHORT)
+    wrapped = {_FORMAT_KEY: 1, "v": compact}
+    return canonical_json(wrapped)
+
+
+def decode_compact(data: bytes | str) -> Dict[str, Any]:
+    """Decode compact data; reject unknown format versions."""
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+    wrapped = json.loads(data)
+    if not isinstance(wrapped, dict) or wrapped.get(_FORMAT_KEY) != 1:
+        raise ValueError("unsupported VELORA compact format")
+    value = _map(wrapped.get("v"), _SHORT_TO_KEY)
+    if not isinstance(value, dict):
+        raise ValueError("invalid compact payload")
+    return value
+
+
+def content_hash(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+class ContextStore:
+    """Small in-memory content-addressed context cache; caller owns persistence."""
+    def __init__(self) -> None:
+        self._items: Dict[str, Any] = {}
+
+    def put(self, value: Any) -> Dict[str, str]:
+        digest = content_hash(value)
+        self._items[digest] = value
+        return {"context_id": digest[:24], "context_hash": digest}
+
+    def get(self, context_hash: str) -> Any:
+        if context_hash not in self._items:
+            raise KeyError("context not found; send full context")
+        value = self._items[context_hash]
+        if content_hash(value) != context_hash:
+            raise ValueError("context integrity check failed")
+        return value
+
+
+def encode_transport(data: bytes, level: int = 6) -> bytes:
+    """zlib transport compression; reduces bytes, not necessarily LLM tokens."""
+    if not isinstance(data, bytes):
+        raise TypeError("data must be bytes")
+    return zlib.compress(data, level)
+
+
+def decode_transport(data: bytes) -> bytes:
+    return zlib.decompress(data)
+
+
+def token_count(text: str, encoding: str = "cl100k_base") -> Optional[int]:
+    """Return exact tiktoken count when installed, otherwise None."""
+    try:
+        import tiktoken  # optional dependency
+    except ImportError:
+        return None
+    return len(tiktoken.get_encoding(encoding).encode(text))
