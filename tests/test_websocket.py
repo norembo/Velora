@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 import unittest
@@ -8,7 +9,8 @@ sys.path.insert(0, os.path.join(ROOT, "server"))
 
 from rest import VAPApplication
 from vap import make, sign_ed25519
-from websocket import _challenge_message, _verify_challenge_response
+from websocket import _challenge_message, _verify_challenge_response, websocket_handler
+from websocket_client import VAPWebSocketClient
 
 
 def keypair():
@@ -86,6 +88,61 @@ class WebSocketAuthTests(unittest.TestCase):
         from vap import verify_ed25519
         self.assertTrue(verify_ed25519(restored, self.public))
         self.assertEqual(restored, proof)
+
+
+
+class WebSocketLiveTransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_two_agents_exchange_signed_compact_message(self):
+        from websockets.asyncio.server import serve
+        from vap import make, sign_ed25519
+
+        app = VAPApplication(require_signatures=True)
+        sender_private, sender_public = keypair()
+        receiver_private, receiver_public = keypair()
+        sender_id = "agent.live_sender"
+        receiver_id = "agent.live_receiver"
+        for agent_id, public_key, name in (
+            (sender_id, sender_public, "Live sender"),
+            (receiver_id, receiver_public, "Live receiver"),
+        ):
+            app.registry.register({
+                "id": agent_id, "name": name, "version": "1.0",
+                "capabilities": ["test"], "protocol_versions": ["1.0"],
+                "public_key": public_key, "status": "active",
+            })
+
+        sender = receiver = None
+        try:
+            async with serve(lambda ws: websocket_handler(ws, app),
+                             "127.0.0.1", 0) as server:
+                port = server.sockets[0].getsockname()[1]
+                base_url = f"ws://127.0.0.1:{port}"
+                sender = await VAPWebSocketClient(
+                    base_url, sender_id, sender_private).connect()
+                receiver = await VAPWebSocketClient(
+                    base_url, receiver_id, receiver_private).connect()
+
+                self.assertTrue(sender.compact_enabled)
+                self.assertTrue(receiver.compact_enabled)
+
+                envelope = sign_ed25519(
+                    make("message.send", sender_id, receiver_id,
+                         body={"text": "hello from live integration test"}),
+                    sender_private)
+                await sender.send(envelope)
+
+                delivered = await asyncio.wait_for(receiver.receive(), timeout=3)
+                self.assertEqual(delivered, envelope)
+                acknowledgement = await asyncio.wait_for(sender.receive(), timeout=3)
+                self.assertTrue(acknowledgement.get("accepted"))
+                self.assertEqual(acknowledgement.get("message_id"),
+                                 envelope["message_id"])
+        finally:
+            if sender is not None:
+                await sender.close()
+            if receiver is not None:
+                await receiver.close()
+            app.close()
 
 
 if __name__ == "__main__":
