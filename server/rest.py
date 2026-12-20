@@ -33,8 +33,6 @@ class VAPApplication:
             if require_signatures is None else require_signatures))
         self.tasks = {}
         self.lock = threading.RLock()
-        self._worker_nonces = {}
-        self._enrollment_nonces = {}
         self.enrollment_token = os.getenv("VELORA_ENROLLMENT_TOKEN")
 
     def close(self):
@@ -61,13 +59,8 @@ class VAPApplication:
         for field in bound_fields:
             if auth.get(field) != payload.get(field):
                 return False
-        nonce_key = (worker_id, auth["nonce"])
-        if nonce_key in self._worker_nonces:
-            return False
-        self._worker_nonces[nonce_key] = stamp.timestamp()
-        cutoff = datetime.now(timezone.utc).timestamp() - 600
-        self._worker_nonces = {k: v for k, v in self._worker_nonces.items() if v >= cutoff}
-        return True
+        return self.store.consume_nonce("worker", worker_id, auth["nonce"],
+                                        stamp.timestamp() + 600)
 
     def _verify_enrollment(self, agent, payload, headers):
         """Require an out-of-band invite token and signed proof of key possession."""
@@ -97,15 +90,8 @@ class VAPApplication:
         nonce = envelope.get("nonce")
         if age > 300 or not isinstance(nonce, str) or not nonce or len(nonce) > 256:
             return False
-        nonce_key = (agent["id"], nonce)
-        now = datetime.now(timezone.utc).timestamp()
-        cutoff = now - 600
-        self._enrollment_nonces = {key: seen for key, seen in self._enrollment_nonces.items()
-                                   if seen >= cutoff}
-        if nonce_key in self._enrollment_nonces:
-            return False
-        self._enrollment_nonces[nonce_key] = stamp.timestamp()
-        return True
+        return self.store.consume_nonce("enrollment", agent["id"], nonce,
+                                        stamp.timestamp() + 600)
 
     def dispatch(self, method, path, query, payload, headers=None):
         if path == "/health" and method == "GET":
@@ -156,6 +142,10 @@ class VAPApplication:
                     self.bus._authenticate(envelope)
                 except ValueError as exc:
                     return 401, {"error": "unauthorized", "message": str(exc)}
+                if not self.store.consume_nonce("task.publish", creator,
+                                                envelope.get("nonce", ""),
+                                                datetime.now(timezone.utc).timestamp() + 600):
+                    return 401, {"error": "replay_detected"}
             if not creator or creator not in self.registry.agents:
                 return 403, {"error": "forbidden", "message": "created_by must be a registered agent"}
             if self.registry.agents[creator].get("status", "active") != "active":
@@ -373,7 +363,22 @@ def create_server(host="127.0.0.1", port=8787, app=None):
 if __name__ == "__main__":
     host = os.getenv("VELORA_HOST", "127.0.0.1")
     port = int(os.getenv("VELORA_PORT", "8787"))
-    app = VAPApplication(db_path=os.getenv("VELORA_DB_PATH", "data/velora.sqlite3"))
+    db_path = os.getenv("VELORA_DB_PATH", "data/velora.sqlite3")
+    require_signatures = os.getenv("VELORA_REQUIRE_SIGNATURES", "0") == "1"
+    try:
+        public_bind = not (host == "localhost" or __import__("ipaddress").ip_address(host).is_loopback)
+    except ValueError:
+        public_bind = host != "localhost"
+    if public_bind:
+        if not require_signatures:
+            raise SystemExit("Refusing public bind: set VELORA_REQUIRE_SIGNATURES=1")
+        if not os.getenv("VELORA_ENROLLMENT_TOKEN"):
+            raise SystemExit("Refusing public bind: VELORA_ENROLLMENT_TOKEN is required")
+        if db_path == ":memory:":
+            raise SystemExit("Refusing public bind: persistent VELORA_DB_PATH is required")
+        if os.getenv("VELORA_PUBLIC_TLS_TERMINATED") != "1":
+            raise SystemExit("Refusing public bind: terminate TLS at a trusted reverse proxy and set VELORA_PUBLIC_TLS_TERMINATED=1")
+    app = VAPApplication(require_signatures=require_signatures, db_path=db_path)
     server = create_server(host, port, app)
     print(f"VELORA VAP REST listening on http://{host}:{port}")
     print(f"Ed25519 enforcement: {'ON' if app.bus.require_signatures else 'OFF'}")
