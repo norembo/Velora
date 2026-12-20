@@ -192,6 +192,13 @@ class Registry:
     def register(self, agent):
         errors = validate_agent(agent)
         if errors: raise ValueError("; ".join(errors))
+        existing = self.agents.get(agent["id"])
+        if existing and existing.get("status") == "suspended":
+            raise ValueError("agent_suspended: use an administrator-approved recovery flow")
+        if existing and existing.get("public_key") != agent.get("public_key"):
+            raise ValueError("key_change_requires_rotate_key")
+        if existing:
+            agent = {**existing, **agent, "status": existing.get("status", "active")}
         self.agents[agent["id"]] = dict(agent)
         return agent
     def revoke_key(self, agent_id):
