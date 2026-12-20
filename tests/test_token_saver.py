@@ -3,8 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk" / "python"))
-from token_saver import (ContextStore, decode_compact, decode_transport,
-                         encode_compact, encode_transport, content_hash)
+from token_saver import (ContextStore, decode_compact, decode_transport,\n                         encode_compact, encode_transport, content_hash,\n                         create_delta, apply_delta, batch_messages)
 
 
 class TokenSaverTests(unittest.TestCase):
