@@ -70,6 +70,19 @@ class PersistenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.claim_task("agent.w1", "translate", lease_seconds=0)
 
+    def test_replay_nonce_is_persistent_and_single_use(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "replay.db")
+            first = SQLiteStore(path)
+            expiry = 4_000_000_000
+            self.assertTrue(first.consume_nonce("enroll", "agent.a", "n1", expiry))
+            self.assertFalse(first.consume_nonce("enroll", "agent.a", "n1", expiry))
+            first.close()
+            second = SQLiteStore(path)
+            self.assertFalse(second.consume_nonce("enroll", "agent.a", "n1", expiry))
+            self.assertTrue(second.consume_nonce("enroll", "agent.a", "n2", expiry))
+            second.close()
+
     def test_messages_are_persisted(self):
         store = SQLiteStore()
         store.record_message({"message_id": "m1", "from": "agent.a",
