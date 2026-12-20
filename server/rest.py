@@ -34,7 +34,7 @@ class VAPApplication:
         self.tasks = {}
         self.lock = threading.RLock()
         self._worker_nonces = {}
-        self._enrollment_nonces = set()
+        self._enrollment_nonces = {}
         self.enrollment_token = os.getenv("VELORA_ENROLLMENT_TOKEN")
 
     def close(self):
@@ -98,13 +98,13 @@ class VAPApplication:
         if age > 300 or not isinstance(nonce, str) or not nonce or len(nonce) > 256:
             return False
         nonce_key = (agent["id"], nonce)
+        now = datetime.now(timezone.utc).timestamp()
+        cutoff = now - 600
+        self._enrollment_nonces = {key: seen for key, seen in self._enrollment_nonces.items()
+                                   if seen >= cutoff}
         if nonce_key in self._enrollment_nonces:
             return False
-        self._enrollment_nonces.add(nonce_key)
-        # Keep the in-process bootstrap replay cache bounded.
-        if len(self._enrollment_nonces) > 10000:
-            self._enrollment_nonces.clear()
-            self._enrollment_nonces.add(nonce_key)
+        self._enrollment_nonces[nonce_key] = stamp.timestamp()
         return True
 
     def dispatch(self, method, path, query, payload, headers=None):
