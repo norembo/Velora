@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VAP 1.0 Python SDK: validacija, agentai, registras, in-memory bus,
 užduočių lifecycle, HMAC parašai, replay apsauga. Be išorinių priklausomybių."""
-import hashlib, hmac, json, re, time, uuid
+import hashlib, hmac, json, re, secrets, time, uuid
 from datetime import datetime, timezone
 
 CANONICAL_TYPES = {
@@ -93,8 +93,8 @@ def validate_agent(agent):
 
 def make(type_, from_, to, reply_to=None, **kw):
     msg = {"protocol":"VAP","version":"1.0",
-           "message_id":f"msg-{uuid.uuid4().hex[:12]}","type":type_,
-           "from":from_,"to":to,"nonce":uuid.uuid4().hex[:12],
+           "message_id":f"msg-{secrets.token_hex(6)}","type":type_,
+           "from":from_,"to":to,"nonce":secrets.token_hex(12),
            "timestamp":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     if reply_to: msg["reply_to"] = reply_to
     msg.update(kw)
@@ -179,7 +179,10 @@ class TaskBoard:
             raise ValueError(f"invalid_input: {msg['type']} iš būsenos {current}")
         record = self.tasks.setdefault(tid, dict(task))
         record.update({k:v for k,v in task.items() if v is not None})
-        record["status"] = allowed[current]
+        next_status = allowed[current]
+        if msg["type"] == "result.verify" and (msg.get("verified") is False):
+            next_status = "verification_failed"
+        record["status"] = next_status
         return record
 
 class Agent:
