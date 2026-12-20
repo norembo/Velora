@@ -264,7 +264,7 @@ def reputation(entries, agent_id, passports=None, now=None):
         verifier_passport = passports.get(e.get("verifier")) or {}
         weight = VERIFIER_WEIGHT.get(
             verifier_passport.get("trust_level"), 0.25)
-        if _is_collusive_pair(agent_id, e.get("verifier"), collusion):
+        if e.get("outcome") == "verified" and _is_collusive_pair(agent_id, e.get("verifier"), collusion):
             weight *= 0.1
             collusion_adjusted_events += 1
         age_days = max(0.0, (now_dt - _parse_ts(e["timestamp"])
