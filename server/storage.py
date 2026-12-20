@@ -92,8 +92,34 @@ class SQLiteStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, event TEXT NOT NULL,
                     resource_type TEXT, resource_id TEXT, detail TEXT, created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS replay_nonces (
+                    namespace TEXT NOT NULL, identity TEXT NOT NULL, nonce TEXT NOT NULL,
+                    expires_at REAL NOT NULL, PRIMARY KEY(namespace, identity, nonce)
+                );
+                CREATE INDEX IF NOT EXISTS idx_replay_nonces_expiry ON replay_nonces(expires_at);
             """)
             self._conn.execute("INSERT OR IGNORE INTO schema_migrations VALUES (?, ?)", (SCHEMA_VERSION, _now()))
+
+    def consume_nonce(self, namespace, identity, nonce, expires_at, now=None):
+        """Atomically accept a nonce once across restarts on this SQLite database."""
+        now = datetime.now(timezone.utc).timestamp() if now is None else float(now)
+        if not all(isinstance(v, str) and v for v in (namespace, identity, nonce)):
+            return False
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                self._conn.execute("DELETE FROM replay_nonces WHERE expires_at < ?", (now,))
+                self._conn.execute(
+                    "INSERT INTO replay_nonces(namespace,identity,nonce,expires_at) VALUES(?,?,?,?)",
+                    (namespace, identity, nonce, float(expires_at)))
+                self._conn.commit()
+                return True
+            except sqlite3.IntegrityError:
+                self._conn.rollback()
+                return False
+            except Exception:
+                self._conn.rollback()
+                raise
 
     def _audit(self, actor, event, resource_type=None, resource_id=None, detail=None):
         self._conn.execute("INSERT INTO audit_events(actor,event,resource_type,resource_id,detail,created_at) VALUES(?,?,?,?,?,?)",
