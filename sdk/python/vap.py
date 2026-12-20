@@ -149,6 +149,14 @@ def sign_ed25519(msg, private_key):
             "signature_algorithm": "ed25519"}
 
 
+def make_agent_registration(agent, private_key):
+    """Create a signed agent.register proof for secure VELORA enrollment."""
+    if not isinstance(agent, dict) or not agent.get("id"):
+        raise ValueError("agent with id is required")
+    message = make("agent.register", agent["id"], "agent.velora", agent=agent)
+    return sign_ed25519(message, private_key)
+
+
 def verify_ed25519(msg, public_key):
     """Verify Ed25519 signature; invalid input or signature returns False."""
     try:
