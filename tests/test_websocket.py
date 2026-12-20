@@ -65,5 +65,21 @@ class WebSocketAuthTests(unittest.TestCase):
             self.app, self.agent_id, "challenge", proof))
 
 
+    def test_compact_capability_is_inside_signed_challenge_proof(self):
+        from token_saver import encode_compact, decode_compact
+        challenge = "capability-negotiation-challenge"
+        envelope = make("message.send", self.agent_id, "agent.velora",
+                        body={"websocket_challenge": challenge,
+                              "capabilities": ["velora-compact-v1"]})
+        proof = sign_ed25519(envelope, self.private)
+        self.assertTrue(_verify_challenge_response(
+            self.app, self.agent_id, challenge, proof))
+        # Compact wire representation is lossless; signature verifies after decode.
+        restored = decode_compact(encode_compact(proof))
+        from vap import verify_ed25519
+        self.assertTrue(verify_ed25519(restored, self.public))
+        self.assertEqual(restored, proof)
+
+
 if __name__ == "__main__":
     unittest.main()
