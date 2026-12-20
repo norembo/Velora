@@ -1,0 +1,32 @@
+name: VAP v1.1 core checks
+
+on:
+  push:
+    branches:
+      - development/v1.1.0-40pct
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  python-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run core regression tests
+        run: python -m unittest discover -s tests -p "test_v11_core.py" -v
+      - name: Compile Python SDK and validator
+        run: python -m py_compile sdk/python/vap.py validator/validate.py
+
+  typescript-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check TypeScript SDK syntax
+        run: node --experimental-strip-types --check sdk/typescript/vap.ts
