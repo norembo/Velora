@@ -54,6 +54,13 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(store.recover_expired(), ["t1"])
         self.assertEqual(store.get_task("t1")["status"], "expired")
 
+    def test_invalid_lease_duration_rejected(self):
+        store = SQLiteStore()
+        store.register_agent(agent("agent.owner"))
+        store.create_task({"id": "lease-check", "action": "translate", "created_by": "agent.owner"})
+        with self.assertRaises(ValueError):
+            store.claim_task("agent.w1", "translate", lease_seconds=0)
+
     def test_messages_are_persisted(self):
         store = SQLiteStore()
         store.record_message({"message_id": "m1", "from": "agent.a",
@@ -80,6 +87,33 @@ class WorkerTests(unittest.TestCase):
         worker.register(); worker.run_once()
         status, _ = app.dispatch("POST", "/v1/tasks/t1/complete", {}, {"worker_id": "agent.attacker", "result": "bad"})
         self.assertEqual(status, 403)
+
+    def test_secure_worker_claim_requires_valid_signature_and_nonce(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+        from vap import sign_ed25519
+        from datetime import datetime, timezone
+        key = Ed25519PrivateKey.generate()
+        private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+        public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        app = VAPApplication(require_signatures=True)
+        worker_doc = agent("agent.secure_worker", True)
+        worker_doc["public_key"] = public
+        status, _ = app.dispatch("POST", "/v1/workers", {}, {"worker": worker_doc})
+        self.assertEqual(status, 201)
+        unsigned = {"worker_id": "agent.secure_worker", "action": "translate", "lease_seconds": 30}
+        status, _ = app.dispatch("POST", "/v1/tasks/claim", {}, unsigned)
+        self.assertEqual(status, 401)
+        signed_fields = {"action": "translate", "lease_seconds": 30}
+        auth = sign_ed25519({"protocol":"VAP","version":"1.0","message_id":"msg-secure-claim",
+            "type":"worker.claim","from":"agent.secure_worker","to":"agent.velora",
+            "nonce":"nonce-secure-claim","timestamp":datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00","Z"),
+            **signed_fields}, private)
+        request = {**unsigned, "auth": auth}
+        status, _ = app.dispatch("POST", "/v1/tasks/claim", {}, request)
+        self.assertEqual(status, 204)
+        status, _ = app.dispatch("POST", "/v1/tasks/claim", {}, request)
+        self.assertEqual(status, 401)
 
     def test_heartbeat_requires_registered_worker(self):
         app = VAPApplication()
