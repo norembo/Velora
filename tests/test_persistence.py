@@ -49,8 +49,9 @@ class PersistenceTests(unittest.TestCase):
         store = SQLiteStore()
         store.register_agent(agent("agent.owner"))
         store.create_task({"id": "t1", "action": "translate", "created_by": "agent.owner", "max_retries": 1})
-        task = store.claim_task("agent.w1", "translate", lease_seconds=-1)
+        task = store.claim_task("agent.w1", "translate", lease_seconds=30)
         self.assertIsNotNone(task)
+        store._conn.execute("UPDATE tasks SET lease_until='2000-01-01T00:00:00Z' WHERE id='t1'")
         self.assertEqual(store.recover_expired(), ["t1"])
         self.assertEqual(store.get_task("t1")["status"], "expired")
 
