@@ -296,7 +296,7 @@ export function reputation(entries: LedgerEntry[], agentId: string,
     if (e.type !== "task_outcome" || e.worker !== agentId) continue;
     counts[e.outcome as keyof typeof counts] += 1;
     let weight = VERIFIER_WEIGHT[passports[e.verifier ?? ""]?.trust_level] ?? 0.25;
-    if (isCollusivePair(agentId, e.verifier, collusion.flagged_pairs)) {
+    if (e.outcome === "verified" && isCollusivePair(agentId, e.verifier, collusion.flagged_pairs)) {
       weight *= 0.1;
       collusionAdjustedEvents += 1;
     }
