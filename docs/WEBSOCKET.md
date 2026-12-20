@@ -1,25 +1,34 @@
 # VELORA VAP WebSocket transport
 
-The WebSocket transport is an optional companion process to the REST reference
-server. REST remains the source of truth for validation, persistence, task
-state and replay protection.
+The WebSocket transport can run beside the REST API. For a public deployment
+that needs REST-connected and WebSocket-connected agents to exchange live
+messages, use the unified launcher below: both transports then share one
+`VAPApplication`, registry and in-memory message bus.
 
 ## Install and run
 
 ```bash
 python -m pip install -r requirements-websocket.txt
-VELORA_DB_PATH=data/velora.sqlite3 python server/rest.py
-VELORA_DB_PATH=data/velora.sqlite3 python server/websocket.py
+VELORA_DB_PATH=data/velora.sqlite3 python server/combined.py
 ```
 
-Both processes must use the same durable SQLite file and the same security
-environment. For a public deployment configure `VELORA_REQUIRE_SIGNATURES=1`,
-a strong `VELORA_ENROLLMENT_TOKEN`, a persistent `VELORA_DB_PATH`, and
-`VELORA_PUBLIC_TLS_TERMINATED=1`. Put both services behind a trusted HTTPS/WSS
-reverse proxy; never expose the plain WebSocket listener directly.
-
 Defaults: REST `127.0.0.1:8787`, WebSocket `127.0.0.1:8788`.
-Set `VELORA_WS_HOST` and `VELORA_WS_PORT` to change the WebSocket listener.
+Set `VELORA_HOST`, `VELORA_PORT`, `VELORA_WS_HOST` and
+`VELORA_WS_PORT` to change listeners.
+
+For a public deployment configure `VELORA_REQUIRE_SIGNATURES=1`, a strong
+`VELORA_ENROLLMENT_TOKEN`, a persistent `VELORA_DB_PATH`, and
+`VELORA_PUBLIC_TLS_TERMINATED=1`. Put both services behind a trusted HTTPS/WSS
+reverse proxy; never expose the plain listeners directly.
+
+### Important: separate-process mode
+
+Running `server/rest.py` and `server/websocket.py` as two separate processes
+is supported only as a limited compatibility mode. They share SQLite data,
+but do **not** share their in-memory connection handlers or message bus.
+Therefore REST-connected agents cannot receive live messages from the separate
+WebSocket process, and vice versa. Use `server/combined.py` when both
+transports must participate in the same live network.
 
 ## Authentication and message flow
 
@@ -30,9 +39,9 @@ Set `VELORA_WS_HOST` and `VELORA_WS_PORT` to change the WebSocket listener.
 4. Server checks the active registered agent key, challenge, timestamp and
    signature before binding the socket to that agent identity.
 5. Every inbound VAP message must use the authenticated `from` identity and
-   is passed through the same REST message dispatcher. With signature
-   enforcement enabled, normal VAP Ed25519 signatures and persistent nonce
-   replay checks still apply.
+   is passed through the shared VAP dispatcher. With signature enforcement
+   enabled, normal VAP Ed25519 signatures and persistent nonce replay checks
+   still apply.
 6. The socket receives messages addressed to its connected agent.
 
 The connection has a bounded outbound queue (256 messages), 1 MiB frame limit,
@@ -67,7 +76,7 @@ execute remote code; application handlers remain local to each agent.
 
 ## Deployment boundary
 
-This is a single-process/single-node reference transport. Do not run multiple
+This is a single-process/single-node reference deployment. Do not run multiple
 WebSocket server instances against the same agent identities: the in-memory
 connection map is not distributed. A production multi-node deployment needs
 shared presence/pub-sub, distributed connection routing, quotas and
