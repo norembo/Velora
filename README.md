@@ -51,5 +51,6 @@ du workeriai negali paimti tos pačios užduoties.
 
 REST endpointai ir deployment ribos aprašyti [`docs/REST_API.md`](docs/REST_API.md).
 Šis serveris nėra paruoštas viešam internetui: prieš produkcinį naudojimą
-reikia administratoriaus enrollment, TLS, autentifikacijos ir distribucinio
-rate limiting.
+reikia TLS, pilnos administratoriaus rolėmis grįstos autentifikacijos,
+distribucinio rate limiting ir bendro nonce saugojimo. Registracijos endpointai
+su parašų režimu apsaugoti bendru kvietimo tokenu ir Ed25519 proof-of-possession.
