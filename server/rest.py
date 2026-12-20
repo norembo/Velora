@@ -53,6 +53,16 @@ class VAPApplication:
         if path == "/v1/tasks" and method == "POST":
             task = dict(payload.get("task", payload))
             creator = task.get("created_by")
+            if self.bus.require_signatures:
+                envelope = payload.get("message")
+                if not isinstance(envelope, dict) or envelope.get("from") != creator:
+                    return 401, {"error": "unauthorized", "message": "signed task.publish envelope required"}
+                if envelope.get("type") != "task.publish" or envelope.get("task") != task:
+                    return 400, {"error": "invalid_input", "message": "signed envelope task must match request task"}
+                try:
+                    self.bus._authenticate(envelope)
+                except ValueError as exc:
+                    return 401, {"error": "unauthorized", "message": str(exc)}
             if not creator or creator not in self.registry.agents:
                 return 403, {"error": "forbidden", "message": "created_by must be a registered agent"}
             if self.registry.agents[creator].get("status", "active") != "active":
