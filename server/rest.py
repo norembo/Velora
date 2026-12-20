@@ -101,6 +101,10 @@ class VAPApplication:
         if nonce_key in self._enrollment_nonces:
             return False
         self._enrollment_nonces.add(nonce_key)
+        # Keep the in-process bootstrap replay cache bounded.
+        if len(self._enrollment_nonces) > 10000:
+            self._enrollment_nonces.clear()
+            self._enrollment_nonces.add(nonce_key)
         return True
 
     def dispatch(self, method, path, query, payload, headers=None):
