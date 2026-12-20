@@ -9,7 +9,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(ROOT, "sdk", "python"))
 sys.path.insert(0, os.path.join(ROOT, "server"))
-from rest import VAPApplication, create_server
+from rest import VAPApplication, create_server\nfrom vap import make, sign_ed25519
 
 
 class RestApiTests(unittest.TestCase):
