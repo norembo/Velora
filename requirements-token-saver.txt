@@ -1,0 +1,2 @@
+# Optional; needed only for exact local token-count benchmarks.
+tiktoken>=0.7,<1
