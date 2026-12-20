@@ -11,7 +11,7 @@ export type VapType =
 export interface VapAgent {
   id: string; name: string; version: string; provider?: string;
   capabilities: string[]; protocol_versions: string[];
-  public_key?: string | null; auth?: { method: string };
+  public_key?: string | null; status?: "active" | "suspended"; auth?: { method: string };
   endpoints?: { transport: string; url?: string }[];
   availability?: string; trust_level?: string;
 }
@@ -30,7 +30,8 @@ export interface VapMessage {
   from: string; to: string; reply_to?: string | null;
   correlation_id?: string | null; timestamp?: string | null;
   deadline?: string | null; priority?: string; language?: string;
-  nonce?: string | null; signature?: string | null; body?: unknown;
+  nonce?: string | null; signature?: string | null;
+  signature_algorithm?: "hmac-sha256" | "ed25519"; body?: unknown;
   verified?: boolean; progress?: number; capabilities?: string[];
   agents?: VapAgent[]; agent?: VapAgent; task?: VapTask;
   result?: { output?: unknown; output_format?: string; confidence?: number };
@@ -83,17 +84,173 @@ export function validate(msg: Partial<VapMessage>, warnings?: string[]): string[
     errors.push("result.submit reikia result");
   if ((t === "task.fail" || t === "task.error") && (!msg.error?.code || !msg.error?.message))
     errors.push("task.fail reikia error.code ir error.message");
-  if (t === "payment.confirm" && msg.payment?.human_approved !== true)
-    errors.push("needs_human_approval: payment.confirm be žmogaus patvirtinimo");
+  if (t === "payment.confirm" || t === "payment.request") {
+    if (msg.payment?.amount === undefined || !msg.payment?.currency)
+      errors.push("payment reikia amount ir currency");
+    if (t === "payment.confirm" && msg.payment?.human_approved !== true)
+      errors.push("needs_human_approval: payment.confirm be žmogaus patvirtinimo");
+  }
+  const validPriorities = ["low", "normal", "high", "urgent"];
+  if (msg.priority !== undefined && !validPriorities.includes(msg.priority))
+    errors.push("blogas priority");
+  if (msg.progress !== undefined && (!Number.isFinite(msg.progress) || msg.progress < 0 || msg.progress > 100))
+    errors.push("progress turi būti 0-100");
+  if ((t === "task.fail" || t === "task.error") && msg.error?.code &&
+      !["invalid_input","unsupported_version","unknown_action","unsupported_language",
+        "unauthorized","forbidden","replay_detected","rate_limited","busy",
+        "deadline_exceeded","needs_human_approval","verification_failed",
+        "not_found","internal_error"].includes(msg.error.code))
+    errors.push(`nežinomas error.code ${msg.error.code}`);
+  if (t === "result.verify" && typeof msg.verified !== "boolean")
+    errors.push("result.verify reikia boolean verified");
   return errors;
 }
 
 export function make(type: VapType, from: string, to: string,
                      extra: Partial<VapMessage> = {}): VapMessage {
+  const randomHex = (bytes: number): string => {
+    const data = new Uint8Array(bytes);
+    if (!globalThis.crypto?.getRandomValues)
+      throw new Error("secure_random_unavailable");
+    globalThis.crypto.getRandomValues(data);
+    return [...data].map(v => v.toString(16).padStart(2, "0")).join("");
+  };
   return { protocol: "VAP", version: "1.0",
-    message_id: `msg-${Math.random().toString(16).slice(2, 14)}`,
-    type, from, to, nonce: Math.random().toString(16).slice(2, 14),
+    message_id: `msg-${randomHex(12)}`,
+    type, from, to, nonce: randomHex(16),
     timestamp: new Date().toISOString(), ...extra };
+}
+
+function pemToDer(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** Ed25519 signing with PKCS#8 PEM private key; requires WebCrypto Ed25519. */
+export async function signEd25519(msg: Record<string, unknown>,
+    privateKeyPem: string): Promise<Record<string, unknown>> {
+  if (!globalThis.crypto?.subtle) throw new Error("webcrypto_unavailable");
+  const key = await globalThis.crypto.subtle.importKey(
+    "pkcs8", pemToDer(privateKeyPem), { name: "Ed25519" }, false, ["sign"]);
+  const unsigned = { ...msg };
+  delete unsigned.signature; delete unsigned.signature_algorithm;
+  const signature = await globalThis.crypto.subtle.sign(
+    "Ed25519", key, new TextEncoder().encode(canonical(unsigned)));
+  return { ...unsigned, signature: toBase64(new Uint8Array(signature)),
+           signature_algorithm: "ed25519" };
+}
+
+/** Verify Ed25519 with SPKI PEM public key; malformed input returns false. */
+export async function verifyEd25519(msg: Record<string, unknown>,
+    publicKeyPem: string): Promise<boolean> {
+  if (!msg.signature || msg.signature_algorithm !== "ed25519" ||
+      !globalThis.crypto?.subtle) return false;
+  try {
+    const key = await globalThis.crypto.subtle.importKey(
+      "spki", pemToDer(publicKeyPem), { name: "Ed25519" }, false, ["verify"]);
+    const unsigned = { ...msg };
+    delete unsigned.signature; delete unsigned.signature_algorithm;
+    const binary = atob(String(msg.signature));
+    const signature = Uint8Array.from(binary, c => c.charCodeAt(0));
+    return await globalThis.crypto.subtle.verify(
+      "Ed25519", key, signature, new TextEncoder().encode(canonical(unsigned)));
+  } catch { return false; }
+}
+
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(source).sort()
+      .filter(key => source[key] !== undefined)
+      .map(key => [key, stableValue(source[key])]));
+  }
+  return value;
+}
+
+export function canonical(msg: Record<string, unknown>): string {
+  const unsigned = { ...msg };
+  delete unsigned.signature;
+  return JSON.stringify(stableValue(unsigned));
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new Error("invalid_signature_format");
+  return new Uint8Array(hex.match(/.{2}/g)!.map(byte => parseInt(byte, 16)));
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function sign(msg: VapMessage, key: string): Promise<VapMessage> {
+  if (!globalThis.crypto?.subtle) throw new Error("webcrypto_unavailable");
+  const cryptoKey = await globalThis.crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" },
+    false, ["sign"]);
+  const signature = await globalThis.crypto.subtle.sign(
+    "HMAC", cryptoKey, new TextEncoder().encode(canonical(msg)));
+  return { ...msg, signature: bytesToHex(new Uint8Array(signature)) };
+}
+
+export async function verifySignature(msg: VapMessage, key: string): Promise<boolean> {
+  if (!msg.signature || !globalThis.crypto?.subtle) return false;
+  try {
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" },
+      false, ["verify"]);
+    return await globalThis.crypto.subtle.verify(
+      "HMAC", cryptoKey, hexToBytes(msg.signature),
+      new TextEncoder().encode(canonical(msg)));
+  } catch {
+    return false;
+  }
+}
+
+export const TASK_TRANSITIONS: Record<string, Record<string, string>> = {
+  "task.publish": { "": "published" },
+  "task.offer": { "": "offered", "published": "offered", "verification_failed": "offered" },
+  "task.accept": { "offered": "accepted", "published": "accepted" },
+  "task.reject": { "offered": "rejected", "published": "rejected" },
+  "task.start": { "accepted": "in_progress" },
+  "task.progress": { "in_progress": "in_progress", "accepted": "in_progress" },
+  "result.submit": { "in_progress": "submitted", "accepted": "submitted" },
+  "task.result": { "in_progress": "submitted", "accepted": "submitted" },
+  "result.verify": { "submitted": "verified" },
+  "task.complete": { "in_progress": "completed", "accepted": "completed", "submitted": "completed" },
+  "task.fail": { "accepted": "failed", "in_progress": "failed", "offered": "failed" },
+  "task.error": { "accepted": "failed", "in_progress": "failed", "offered": "failed" },
+  "task.cancel": { "published": "cancelled", "offered": "cancelled", "accepted": "cancelled", "in_progress": "cancelled" }
+};
+
+export class TaskBoard {
+  tasks = new Map<string, VapTask & { status: string; progress?: number }>();
+  apply(msg: VapMessage): VapTask & { status: string; progress?: number } {
+    const task = msg.task;
+    if (!task?.id) throw new Error("task reikia id");
+    const current = this.tasks.get(task.id)?.status ?? "";
+    const next = TASK_TRANSITIONS[msg.type]?.[current];
+    if (!next) throw new Error(`invalid_input: ${msg.type} iš būsenos ${current || "none"}`);
+    const previous = this.tasks.get(task.id);
+    const record = { ...(previous ?? task), ...task } as VapTask & { status: string; progress?: number };
+    if (msg.type === "task.progress") {
+      if (msg.progress === undefined) throw new Error("task.progress reikia progress");
+      if (msg.progress < (record.progress ?? 0))
+        throw new Error("invalid_input: progress negali mažėti");
+      record.progress = msg.progress;
+    }
+    record.status = msg.type === "result.verify" && msg.verified === false
+      ? "verification_failed" : next;
+    this.tasks.set(task.id, record);
+    return record;
+  }
 }
 
 export class Registry {
@@ -101,27 +258,52 @@ export class Registry {
   register(agent: VapAgent): VapAgent {
     const errors = validateAgent(agent);
     if (errors.length) throw new Error(errors.join("; "));
-    this.agents.set(agent.id, { ...agent });
+    const existing = this.agents.get(agent.id);
+    if (existing?.status === "suspended")
+      throw new Error("agent_suspended: use an administrator-approved recovery flow");
+    if (existing && existing.public_key !== agent.public_key)
+      throw new Error("key_change_requires_rotateKey");
+    this.agents.set(agent.id, existing
+      ? { ...existing, ...agent, status: existing.status ?? "active" }
+      : { ...agent });
+    return agent;
+  }
+  revokeKey(agentId: string): VapAgent {
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error("not_found");
+    agent.status = "suspended";
+    return agent;
+  }
+  rotateKey(agentId: string, publicKeyPem: string): VapAgent {
+    const agent = this.agents.get(agentId);
+    if (!agent) throw new Error("not_found");
+    if (!publicKeyPem) throw new Error("public_key_required");
+    agent.public_key = publicKeyPem;
+    agent.status = "active";
     return agent;
   }
   discover(capability?: string, availability?: string): VapAgent[] {
     return [...this.agents.values()].filter(a =>
+      (a.status ?? "active") === "active" &&
       (!capability || a.capabilities.includes(capability)) &&
       (!availability || a.availability === availability));
   }
 }
 
 export class Bus {
-  registry = new Registry();
+  registry: Registry;
   handlers = new Map<string, (msg: VapMessage) => unknown>();
   log: Record<string, unknown>[] = [];
   seen = new Set<string>();
+  requireSignatures: boolean;
+  constructor(registry = new Registry(), requireSignatures = false) {
+    this.registry = registry;
+    this.requireSignatures = requireSignatures;
+  }
   attach(agentId: string, handler: (msg: VapMessage) => unknown): void {
     this.handlers.set(agentId, handler);
   }
-  send(msg: VapMessage): unknown {
-    const errors = validate(msg);
-    if (errors.length) throw new Error(errors.join("; "));
+  private deliver(msg: VapMessage): unknown {
     const key = `${msg.from}|${msg.message_id}|${msg.nonce}`;
     if (this.seen.has(key)) throw new Error("replay_detected");
     this.seen.add(key);
@@ -129,6 +311,28 @@ export class Bus {
                     from: msg.from, to: msg.to, timestamp: msg.timestamp });
     const handler = this.handlers.get(msg.to);
     return handler ? handler(msg) : null;
+  }
+  send(msg: VapMessage): unknown {
+    if (this.requireSignatures)
+      throw new Error("signature_enforcement_requires_sendAsync");
+    const errors = validate(msg);
+    if (errors.length) throw new Error(errors.join("; "));
+    return this.deliver(msg);
+  }
+  async sendAsync(msg: VapMessage): Promise<unknown> {
+    const errors = validate(msg);
+    if (errors.length) throw new Error(errors.join("; "));
+    if (this.requireSignatures) {
+      const sender = this.registry.agents.get(msg.from);
+      if (!sender || (sender.status ?? "active") !== "active")
+        throw new Error("unauthorized: sender is not active");
+      if (msg.signature_algorithm !== "ed25519" || !msg.signature ||
+          !sender.public_key ||
+          !(await verifyEd25519(msg as unknown as Record<string, unknown>,
+                                sender.public_key)))
+        throw new Error("unauthorized: invalid or missing Ed25519 signature");
+    }
+    return this.deliver(msg);
   }
 }
 
