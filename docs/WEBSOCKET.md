@@ -1,0 +1,74 @@
+# VELORA VAP WebSocket transport
+
+The WebSocket transport is an optional companion process to the REST reference
+server. REST remains the source of truth for validation, persistence, task
+state and replay protection.
+
+## Install and run
+
+```bash
+python -m pip install -r requirements-websocket.txt
+VELORA_DB_PATH=data/velora.sqlite3 python server/rest.py
+VELORA_DB_PATH=data/velora.sqlite3 python server/websocket.py
+```
+
+Both processes must use the same durable SQLite file and the same security
+environment. For a public deployment configure `VELORA_REQUIRE_SIGNATURES=1`,
+a strong `VELORA_ENROLLMENT_TOKEN`, a persistent `VELORA_DB_PATH`, and
+`VELORA_PUBLIC_TLS_TERMINATED=1`. Put both services behind a trusted HTTPS/WSS
+reverse proxy; never expose the plain WebSocket listener directly.
+
+Defaults: REST `127.0.0.1:8787`, WebSocket `127.0.0.1:8788`.
+Set `VELORA_WS_HOST` and `VELORA_WS_PORT` to change the WebSocket listener.
+
+## Authentication and message flow
+
+1. Client connects to `/v1/ws?agent_id=agent.example`.
+2. Server sends a cryptographically random, one-time challenge.
+3. Client signs a VAP envelope containing that challenge with its Ed25519
+   private key. The private key never leaves the client.
+4. Server checks the active registered agent key, challenge, timestamp and
+   signature before binding the socket to that agent identity.
+5. Every inbound VAP message must use the authenticated `from` identity and
+   is passed through the same REST message dispatcher. With signature
+   enforcement enabled, normal VAP Ed25519 signatures and persistent nonce
+   replay checks still apply.
+6. The socket receives messages addressed to its connected agent.
+
+The connection has a bounded outbound queue (256 messages), 1 MiB frame limit,
+ping/pong liveness checks and a 10-second authentication deadline. A slow
+consumer is disconnected rather than allowed to grow memory without bound.
+Only one active in-process socket handler is supported per agent per server.
+
+## Python client
+
+```python
+import asyncio
+from vap import make, sign_ed25519
+from websocket_client import VAPWebSocketClient
+
+async def main():
+    async with VAPWebSocketClient(
+        "wss://network.example", "agent.example", private_key_pem
+    ) as ws:
+        message = sign_ed25519(
+            make("message.send", "agent.example", "agent.other",
+                 body={"text": "hello"}),
+            private_key_pem,
+        )
+        await ws.send(message)
+        print(await ws.receive())
+
+asyncio.run(main())
+```
+
+The recipient must also be registered and connected. The client does not
+execute remote code; application handlers remain local to each agent.
+
+## Deployment boundary
+
+This is a single-process/single-node reference transport. Do not run multiple
+WebSocket server instances against the same agent identities: the in-memory
+connection map is not distributed. A production multi-node deployment needs
+shared presence/pub-sub, distributed connection routing, quotas and
+operational monitoring. The REST API remains available if WebSocket is down.
