@@ -42,7 +42,15 @@ def cmd_create(args):
 
 
 def load(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    """Priima failo kelią arba agent_id (ieško registry/passports/)."""
+    p = Path(path)
+    if not p.exists():
+        candidate = ROOT / "registry" / "passports" / f"{path}.json"
+        if candidate.exists():
+            p = candidate
+        else:
+            raise SystemExit(f"passport nerastas: {path} (nei failas, nei registry/passports/{path}.json)")
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def cmd_show(args):
