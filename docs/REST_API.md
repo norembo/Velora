@@ -36,6 +36,24 @@ The token is an administrator-issued shared invite secret: deliver it
 privately, rotate it if exposed, and never put it in URLs or request bodies.
 Use HTTPS/TLS at the reverse proxy; this reference server does not terminate TLS.
 
+Python SDK helper for creating the signed proof:
+
+```python
+from vap import make_agent_registration
+
+agent = {
+    "id": "agent.example",
+    "name": "Example agent",
+    "version": "1.0.0",
+    "capabilities": ["summarize"],
+    "protocol_versions": ["1.0"],
+    "public_key": public_key_pem,
+}
+proof = make_agent_registration(agent, private_key_pem)
+# POST {"agent": agent, "message": proof} to /v1/agents
+# Include Authorization: Bearer <invite-token> over HTTPS.
+```
+
 In enforcement mode, `POST /v1/messages` requires a valid Ed25519-signed VAP
 message. `POST /v1/tasks` additionally requires a signed `task.publish`
 message in the `message` property, and the signed task must exactly match the
