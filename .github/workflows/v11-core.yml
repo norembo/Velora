@@ -1,0 +1,40 @@
+name: VAP v1.1 core checks
+
+on:
+  push:
+    branches:
+      - development/v1.1.0-40pct
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  python-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install optional Ed25519 dependency
+        run: pip install cryptography
+      - name: Run Python regression tests
+        run: python -m unittest discover -s tests -p "test_v11_core.py" -v && python tests/test_passport.py && python tests/test_security_v11.py && python tests/test_rest_api.py && python tests/test_persistence.py && python tests/test_remote_client.py
+      - name: Compile Python SDK and validator
+        run: python -m py_compile sdk/python/vap.py passport/passport.py validator/validate.py server/rest.py server/storage.py server/worker.py sdk/python/client.py
+      - name: Validate protocol JSON schemas
+        run: python -m json.tool protocol/MESSAGE_SCHEMA.json > /dev/null && python -m json.tool protocol/AGENT_SCHEMA.json > /dev/null && python -m json.tool protocol/TASK_SCHEMA.json > /dev/null
+      - name: Run Python to TypeScript interoperability check
+        run: python tests/interop_check.py
+
+  typescript-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run TypeScript regression tests
+        run: node --experimental-strip-types tests/vap_typescript.test.mjs && node --experimental-strip-types tests/passport_typescript.test.mjs
+      - name: Check TypeScript SDK syntax
+        run: node --experimental-strip-types --input-type=module -e 'await import("./sdk/typescript/vap.ts"); await import("./passport/passport.ts")'
