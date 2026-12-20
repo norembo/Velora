@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """VELORA VAP REST reference server. Python standard library only."""
 import json
+import hmac
 import os
 import re
 import threading
@@ -33,6 +34,8 @@ class VAPApplication:
         self.tasks = {}
         self.lock = threading.RLock()
         self._worker_nonces = {}
+        self._enrollment_nonces = set()
+        self.enrollment_token = os.getenv("VELORA_ENROLLMENT_TOKEN")
 
     def close(self):
         self.store.close()
@@ -66,7 +69,41 @@ class VAPApplication:
         self._worker_nonces = {k: v for k, v in self._worker_nonces.items() if v >= cutoff}
         return True
 
-    def dispatch(self, method, path, query, payload):
+    def _verify_enrollment(self, agent, payload, headers):
+        """Require an out-of-band invite token and signed proof of key possession."""
+        if not self.bus.require_signatures:
+            return True
+        if not self.enrollment_token:
+            return False
+        supplied = (headers or {}).get("Authorization", "")
+        expected = "Bearer " + self.enrollment_token
+        if not hmac.compare_digest(supplied, expected):
+            return False
+        envelope = payload.get("message")
+        if not isinstance(envelope, dict):
+            return False
+        if (envelope.get("type") != "agent.register"
+                or envelope.get("from") != agent.get("id")
+                or envelope.get("to") != "agent.velora"
+                or envelope.get("agent") != agent
+                or envelope.get("signature_algorithm") != "ed25519"
+                or not verify_ed25519(envelope, agent.get("public_key") or "")):
+            return False
+        try:
+            stamp = datetime.fromisoformat(envelope["timestamp"].replace("Z", "+00:00"))
+            age = abs((datetime.now(timezone.utc) - stamp).total_seconds())
+        except (KeyError, TypeError, ValueError):
+            return False
+        nonce = envelope.get("nonce")
+        if age > 300 or not isinstance(nonce, str) or not nonce or len(nonce) > 256:
+            return False
+        nonce_key = (agent["id"], nonce)
+        if nonce_key in self._enrollment_nonces:
+            return False
+        self._enrollment_nonces.add(nonce_key)
+        return True
+
+    def dispatch(self, method, path, query, payload, headers=None):
         if path == "/health" and method == "GET":
             return 200, {"ok": True, "service": "velora-vap", "version": "1.1"}
 
@@ -75,6 +112,8 @@ class VAPApplication:
             errors = validate_agent(agent)
             if errors:
                 return 400, {"error": "invalid_input", "details": errors}
+            if self.bus.require_signatures and not self._verify_enrollment(agent, payload, headers):
+                return 401, {"error": "unauthorized", "message": "valid enrollment token and signed agent.register proof required"}
             with self.lock:
                 try:
                     self.registry.register(agent)
@@ -152,6 +191,8 @@ class VAPApplication:
             if errors or not worker.get("capabilities") or (self.bus.require_signatures and not worker.get("public_key")):
                 return 400, {"error": "invalid_input", "details": errors or ["worker.capabilities and public_key required"]}
             worker["worker"] = True
+            if self.bus.require_signatures and not self._verify_enrollment(worker, payload, headers):
+                return 401, {"error": "unauthorized", "message": "valid enrollment token and signed agent.register proof required"}
             with self.lock:
                 try:
                     self.registry.register(worker)
@@ -309,7 +350,8 @@ def make_handler(app):
                     raise ValueError("JSON body must be an object")
             except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
                 return self._write(400, {"error": "invalid_json", "message": str(exc)})
-            status, body = app.dispatch("POST", parsed.path, parse_qs(parsed.query), payload)
+            status, body = app.dispatch("POST", parsed.path, parse_qs(parsed.query), payload,
+                                        {"Authorization": self.headers.get("Authorization", "")})
             self._write(status, body)
 
         def log_message(self, fmt, *args):
