@@ -22,7 +22,7 @@
 
 ## 1.2
 - [ ] Webhook pristatymas su retry ir parašu
-- [ ] Trust/reputation modelis
+- [x] Agent Passport reputation model + reciprocal-review anti-collusion heuristicis
 - [ ] Mokėjimų escrow specifikacija (su žmogaus patvirtinimu)
 
 ## 2.0 (jei prireiks lūžtančių pakeitimų)
