@@ -107,7 +107,7 @@ class WorkerTests(unittest.TestCase):
         app.dispatch("POST", "/v1/tasks", {}, {"task": {"id": "t1", "action": "translate", "created_by": "agent.owner"}})
         worker = Worker(app, "agent.worker", "Worker", ["translate"], {"translate": lambda task: "done"})
         worker.register(); worker.run_once()
-        status, _ = app.dispatch("POST", "/v1/tasks/t1/complete", {}, {"worker_id": "agent.attacker", "result": "bad"})
+        status, _ = app.dispatch("POST", "/v1/tasks/t1/complete", {}, {"worker_id": "agent.attacker", "task_id": "t1", "result": "bad"})
         self.assertEqual(status, 403)
 
     def test_secure_worker_claim_requires_valid_signature_and_nonce(self):
