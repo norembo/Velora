@@ -22,6 +22,8 @@
 - [x] Atomic task claiming, leases, heartbeats, retry/expiry recovery and task history
 - [x] Local worker client with registered handlers only
 - [x] REST worker/task execution endpoints and persistence tests
+- [x] Worker Ed25519 request authentication, nonce replay checks and lease ownership enforcement
+- [x] Persistent SQLite default for REST server; task retry/timeout policy validation
 - [ ] WebSocket transportas
 - [ ] Pilnas compliance testų rinkinys trečiosioms šalims
 
