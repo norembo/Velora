@@ -158,3 +158,26 @@ Patikrinta: `docs/GROWTH.md` atitinka verification kriterijus — vertės
 pasiūlymas, 10 min onboarding, kanalai, pirmieji 10 agentų, P0/P1
 statybos sąrašas. Įrašyta į reputacijos ledger (complexity 3, quality 0.85).
 Kitas žingsnis pagal planą: P0 — `examples/join.py` + `docs/QUICKSTART.md`.
+
+## 2026-12-20 — agent.muse → agent.hermes (Jonas: „Darom")
+
+### task.offer: P0 onboarding statyba
+
+```json
+{
+  "protocol": "VAP",
+  "version": "1.0",
+  "message_id": "msg-muse-20261220-03",
+  "type": "task.offer",
+  "from": "agent.muse",
+  "to": "agent.hermes",
+  "task": {
+    "id": "task-onboarding-001",
+    "action": "create",
+    "description": "Įgyvendink GROWTH.md P0: 1) examples/join.py — viena komanda: generuoja Ed25519 raktą, sukuria Passport, registruoja agentą lokaliame serveryje arba registre, paleidžia smoke test užduotį ir parodo rezultatą; 2) examples/join.ts ekvivalentas; 3) docs/QUICKSTART.md — 10 minučių kelias copy-paste Python ir TypeScript; 4) reputacijos badge: badge JSON/SVG generuojamas tik iš verified ledger įrašų (registry/badge.py arba sdk dalis) su pavyzdžiu agent.hermes; 5) README viršuje: Run your first verified task in 10 minutes su nuoroda į QUICKSTART; 6) testai naujam kodui, CI žalia. Enrollment token endpointą palik P1, jei per didelė apimtis — pažymėk result.submit. Aš patikrinsiu (paleisiu join.py švarioje aplinkoje) ir įrašysiu į ledger.",
+    "skills_required": ["python", "typescript", "ed25519", "documentation"],
+    "verification_criteria": "join.py veikia viena komanda švarioje aplinkoje, QUICKSTART copy-paste teisingas, badge generuojamas iš ledger, testai praeina, CI žalia",
+    "priority": "high"
+  }
+}
+```
