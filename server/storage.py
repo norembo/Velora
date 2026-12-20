@@ -170,6 +170,8 @@ class SQLiteStore:
         return [self._task(r) for r in self._conn.execute(q, args)]
 
     def claim_task(self, worker_id, action=None, lease_seconds=300):
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 5 and 3600")
         now = _now(); until = (datetime.now(timezone.utc) + timedelta(seconds=lease_seconds)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -192,11 +194,18 @@ class SQLiteStore:
                 self._conn.rollback(); raise
 
     def heartbeat(self, worker_id, task_id=None, lease_seconds=300, status="running", detail=None):
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 5 and 3600")
         now = _now(); until = (datetime.now(timezone.utc) + timedelta(seconds=lease_seconds)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
         with self._lock:
-            self._conn.execute("INSERT INTO heartbeats(worker_id,last_seen,status,detail) VALUES(?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET last_seen=excluded.last_seen,status=excluded.status,detail=excluded.detail", (worker_id, now, status, _json(detail)))
             if task_id:
-                self._conn.execute("UPDATE tasks SET status='running',lease_until=?,updated_at=? WHERE id=? AND assigned_worker=? AND status IN ('claimed','running')", (until, now, task_id, worker_id))
+                owned = self._conn.execute("SELECT status,lease_until FROM tasks WHERE id=? AND assigned_worker=?", (task_id, worker_id)).fetchone()
+                if not owned or owned["status"] not in ("claimed", "running") or not owned["lease_until"] or owned["lease_until"] < now:
+                    raise PermissionError("worker does not own an active task lease")
+                changed = self._conn.execute("UPDATE tasks SET status='running',lease_until=?,updated_at=? WHERE id=? AND assigned_worker=? AND status IN ('claimed','running')", (until, now, task_id, worker_id)).rowcount
+                if changed != 1:
+                    raise PermissionError("worker lease is no longer active")
+            self._conn.execute("INSERT INTO heartbeats(worker_id,last_seen,status,detail) VALUES(?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET last_seen=excluded.last_seen,status=excluded.status,detail=excluded.detail", (worker_id, now, status, _json(detail)))
             self._audit(worker_id, "worker.heartbeat", "task" if task_id else "worker", task_id or worker_id)
 
     def finish_task(self, task_id, worker_id, result=None, error=None):
@@ -207,6 +216,13 @@ class SQLiteStore:
                 row = self._conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
                 if not row: raise KeyError("task not found")
                 if row["assigned_worker"] != worker_id or row["status"] not in ("claimed", "running"): raise PermissionError("worker does not own task lease")
+                if not row["lease_until"] or row["lease_until"] < now:
+                    raise PermissionError("worker lease has expired")
+                execution = self._conn.execute("SELECT started_at FROM executions WHERE task_id=? AND worker_id=? AND finished_at IS NULL ORDER BY id DESC LIMIT 1", (task_id, worker_id)).fetchone()
+                if execution and row["timeout_seconds"] > 0:
+                    started = datetime.fromisoformat(execution["started_at"].replace("Z", "+00:00"))
+                    if (datetime.now(timezone.utc) - started).total_seconds() > row["timeout_seconds"]:
+                        raise PermissionError("task execution timeout exceeded")
                 if new_status == "failed" and row["attempts"] < row["max_retries"]:
                     new_status = "retrying"
                 self._conn.execute("UPDATE tasks SET status=?,lease_until=NULL,result=?,error=?,updated_at=? WHERE id=?", (new_status, _json(result), _json(error), now, task_id))
