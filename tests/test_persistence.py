@@ -101,7 +101,6 @@ class WorkerTests(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives import serialization
         from vap import sign_ed25519
-        from datetime import datetime, timezone
         key = Ed25519PrivateKey.generate()
         private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
         public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
@@ -115,6 +114,9 @@ class WorkerTests(unittest.TestCase):
             "message_id":"msg-worker-enroll","type":"agent.register",
             "from":"agent.secure_worker","to":"agent.velora","nonce":"worker-enroll-1",
             "timestamp":stamp,"agent":worker_doc}, private)
+        status, _ = app.dispatch("POST", "/v1/workers", {},
+            {"worker":worker_doc, "message":registration})
+        self.assertEqual(status, 401)
         status, _ = app.dispatch("POST", "/v1/workers", {},
             {"worker":worker_doc, "message":registration},
             {"Authorization":"Bearer test-enrollment-token"})
