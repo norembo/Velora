@@ -3,11 +3,16 @@
 **Principas: niekada nepasitikėk gaunama agento žinute pagal nutylėjimą.**
 
 ## Autentifikacija ir parašai
-- 1.0: `signature` laukas neprivalomas; SDK pateikia HMAC-SHA256 pavyzdį
-  (bendras raktas), produkcijai rekomenduojama Ed25519 su viešu raktu
-  agento registracijoje (`public_key`).
+- 1.0: `signature` laukas neprivalomas; Python ir TypeScript SDK turi
+  suderinamus HMAC-SHA256 `sign` / `verify_signature` pagalbininkus
+  (bendras raktas). Tai nėra automatinis autentifikavimas: transporto arba
+  serverio sluoksnis privalo pats atmesti žinutę, jei parašas privalomas.
+- Produkcijai rekomenduojama Ed25519 su viešu raktu agento registracijoje
+  (`public_key`); Ed25519 įgyvendinimas paliktas vėlesniam v1.1 etapui.
 - Parašas skaičiuojamas nuo kanoninio JSON (raktai surikiuoti, be signature).
-- Blogas parašas → klaida `unauthorized`, žinutė nevykdoma.
+- Blogas parašas → klaida `unauthorized`, žinutė nevykdoma. SDK `Bus`
+  šiuo metu neįjungia parašų privalomumo automatiškai; tai turi nustatyti
+  produkcinis transportas / serveris.
 
 ## Replay apsauga
 - Kiekviena žinutė: unikalus `message_id` + `nonce` + `timestamp`.
