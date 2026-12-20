@@ -51,5 +51,53 @@ class TestEd25519(unittest.TestCase):
         signed["to"] = "agent.evil"
         self.assertFalse(verify_ed25519(signed, self.public_pem))
 
+
+class TestBusEnforcement(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives import serialization
+        cls.private = Ed25519PrivateKey.generate()
+        cls.private_pem = cls.private.private_bytes(serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+        cls.public_pem = cls.private.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+    def setUp(self):
+        from vap import Bus, Registry, make
+        self.make = make
+        self.registry = Registry()
+        self.registry.register({"id":"agent.sender","name":"Sender","version":"1",
+            "capabilities":[],"protocol_versions":["1.0"],
+            "public_key":self.public_pem,"status":"active"})
+        self.bus = Bus(self.registry, require_signatures=True)
+        self.received = []
+        self.bus.attach("agent.receiver", lambda msg: self.received.append(msg))
+
+    def test_unsigned_message_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Ed25519 signature required"):
+            self.bus.send(self.make("message.send","agent.sender","agent.receiver"))
+
+    def test_valid_signature_delivered(self):
+        msg = sign_ed25519(self.make("message.send","agent.sender","agent.receiver"),
+                           self.private_pem)
+        self.bus.send(msg)
+        self.assertEqual(len(self.received), 1)
+
+    def test_tampered_message_rejected(self):
+        msg = sign_ed25519(self.make("message.send","agent.sender","agent.receiver"),
+                           self.private_pem)
+        msg["to"] = "agent.attacker"
+        with self.assertRaisesRegex(ValueError, "invalid Ed25519"):
+            self.bus.send(msg)
+
+    def test_suspended_sender_rejected(self):
+        self.registry.revoke_key("agent.sender")
+        msg = sign_ed25519(self.make("message.send","agent.sender","agent.receiver"),
+                           self.private_pem)
+        with self.assertRaisesRegex(ValueError, "sender is not active"):
+            self.bus.send(msg)
+
 if __name__ == "__main__":
     unittest.main()
