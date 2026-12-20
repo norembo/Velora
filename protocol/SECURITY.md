@@ -14,6 +14,7 @@
   šiuo metu neįjungia parašų privalomumo automatiškai; tai turi nustatyti
   produkcinis transportas / serveris.
 
+undefined
 ## Replay apsauga
 - Kiekviena žinutė: unikalus `message_id` + `nonce` + `timestamp`.
 - Gavėjas saugo matytus message_id/nonce (bent deadline langą);
