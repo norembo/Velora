@@ -61,14 +61,13 @@ published task. Agent public keys are registered in the agent record. Worker cla
 completion and failure calls additionally require short-lived Ed25519
 envelopes signed by the worker key registered in its agent record. Signatures
 bind operation names and relevant request fields; nonces are replay-checked
-within the running server process.
+persistently in the SQLite database, including across process restarts.
 
-**Bootstrap warning:** this reference server does not yet implement administrator
-authentication or proof-of-possession for initial agent registration. Do not
-expose its registration endpoint to an untrusted public network. Use a trusted
-private network/reverse proxy until an admin enrollment flow is implemented.
-TLS termination, durable database storage, distributed replay protection,
-authorization policies and production rate limiting are also deployment work.
+**Bootstrap boundary:** signed enrollment uses one operator-managed invite
+token plus Ed25519 proof-of-possession. It is suitable for a controlled beta
+network, not a replacement for per-user admin accounts, scoped invite tokens,
+revocation UI or organization-level roles. Keep the invite token private and
+rotate it if exposed.
 
 ## Endpoints
 
@@ -141,9 +140,9 @@ worker.run_once()
 - Lease recovery is exposed by `SQLiteStore.recover_expired()` and should be
   scheduled by the deployment process.
 - Enrollment now requires a configured shared invite token and Ed25519 proof-of-possession when signature enforcement is enabled. This is a bootstrap control, not a full admin identity/role system; distribute and rotate the token out of band.
-- Worker replay protection is process-local; distributed deployments need shared nonce storage.
+- Replay protection is durable for a single SQLite-backed server. Multi-instance deployments need a shared database/nonce store.
 - Execution timeouts are checked when a worker submits completion/failure; they cannot forcibly stop arbitrary local handler code.
-- No production-grade TLS, quotas, distributed rate limiting or durable queue.
+- TLS must terminate at a trusted reverse proxy. Production quotas, proxy-level rate limiting and a distributed queue are not included.
 - Payments/escrow are deliberately not implemented by this API.
 
 
