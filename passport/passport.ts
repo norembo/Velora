@@ -237,16 +237,69 @@ function eventValue(entry: LedgerEntry): number {
   return -1.5 * c;
 }
 
+
+export interface CollusionPair {
+  agent_a: string; agent_b: string;
+  a_verified_by_b: number; b_verified_by_a: number;
+  a_share: number; b_share: number;
+}
+
+export function analyzeCollusion(entries: LedgerEntry[],
+    minEach = 3, shareThreshold = 0.60) {
+  const byWorker = new Map<string, number>();
+  const directed = new Map<string, number>();
+  const agents = new Set<string>();
+  const key = (worker: string, verifier: string) => worker + "\u0000" + verifier;
+  for (const e of entries) {
+    if (e.type !== "task_outcome" || e.outcome !== "verified" ||
+        !e.worker || !e.verifier || e.worker === e.verifier) continue;
+    byWorker.set(e.worker, (byWorker.get(e.worker) ?? 0) + 1);
+    const k = key(e.worker, e.verifier);
+    directed.set(k, (directed.get(k) ?? 0) + 1);
+    agents.add(e.worker); agents.add(e.verifier);
+  }
+  const ordered = [...agents].sort();
+  const flaggedPairs: CollusionPair[] = [];
+  for (let i = 0; i < ordered.length; i++) {
+    for (let j = i + 1; j < ordered.length; j++) {
+      const a = ordered[i], b = ordered[j];
+      const aByB = directed.get(key(a, b)) ?? 0;
+      const bByA = directed.get(key(b, a)) ?? 0;
+      if (aByB < minEach || bByA < minEach) continue;
+      const aShare = aByB / (byWorker.get(a) ?? 1);
+      const bShare = bByA / (byWorker.get(b) ?? 1);
+      if (aShare >= shareThreshold && bShare >= shareThreshold)
+        flaggedPairs.push({ agent_a: a, agent_b: b,
+          a_verified_by_b: aByB, b_verified_by_a: bByA,
+          a_share: Number(aShare.toFixed(4)),
+          b_share: Number(bShare.toFixed(4)) });
+    }
+  }
+  return { flagged_pairs: flaggedPairs,
+    agents: [...new Set(flaggedPairs.flatMap(p => [p.agent_a, p.agent_b]))].sort() };
+}
+
+function isCollusivePair(a: string, b: string | null,
+    pairs: CollusionPair[]): boolean {
+  if (!b) return false;
+  const [left, right] = [a, b].sort();
+  return pairs.some(p => p.agent_a === left && p.agent_b === right);
+}
+
 export function reputation(entries: LedgerEntry[], agentId: string,
     passports: Record<string, Passport> = {}, nowIso?: string) {
   const nowMs = nowIso ? Date.parse(nowIso) : Date.now();
-  let raw = 0, weightedEvents = 0;
+  let raw = 0, weightedEvents = 0, collusionAdjustedEvents = 0;
   const counts = { verified: 0, failed: 0, verification_rejected: 0 };
+  const collusion = analyzeCollusion(entries);
   for (const e of entries) {
     if (e.type !== "task_outcome" || e.worker !== agentId) continue;
     counts[e.outcome as keyof typeof counts] += 1;
-    const weight =
-      VERIFIER_WEIGHT[passports[e.verifier ?? ""]?.trust_level] ?? 0.25;
+    let weight = VERIFIER_WEIGHT[passports[e.verifier ?? ""]?.trust_level] ?? 0.25;
+    if (e.outcome === "verified" && isCollusivePair(agentId, e.verifier, collusion.flagged_pairs)) {
+      weight *= 0.1;
+      collusionAdjustedEvents += 1;
+    }
     const ageDays = Math.max(0, (nowMs - Date.parse(e.timestamp)) / 86400000);
     const decay = Math.pow(0.5, ageDays / HALF_LIFE_DAYS);
     raw += eventValue(e) * weight * decay;
@@ -263,5 +316,7 @@ export function reputation(entries: LedgerEntry[], agentId: string,
   const round = (x: number, d: number) =>
     Math.round(x * 10 ** d) / 10 ** d;
   return { agent_id: agentId, score: round(score, 2), raw: round(raw, 4),
-           confidence: round(confidence, 4), level, counts };
+           confidence: round(confidence, 4), level, counts,
+           collusion_flags: collusion.flagged_pairs.filter(p => p.agent_a === agentId || p.agent_b === agentId),
+           collusion_adjusted_events: collusionAdjustedEvents };
 }
