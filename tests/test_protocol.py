@@ -9,7 +9,8 @@ class TestSchema(unittest.TestCase):
     def test_schemas_are_valid_json(self):
         for f in ("MESSAGE_SCHEMA.json","AGENT_SCHEMA.json","TASK_SCHEMA.json"):
             path = os.path.join(os.path.dirname(__file__), "..", "protocol", f)
-            schema = json.load(open(path))
+            with open(path) as f:
+            schema = json.load(f)
             self.assertIn("properties", schema)
     def test_invalid_message(self):
         self.assertTrue(validate({"protocol":"VAP"}))
