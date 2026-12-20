@@ -159,3 +159,39 @@ Worker, enrollment and task-publish nonces are stored transactionally in
 SQLite and survive process restarts. Run a single server instance against a
 local durable SQLite volume; multi-instance deployments require a shared
 database/nonce store and are not supported by this reference deployment.
+
+
+## Connect an external Python agent
+
+Install Python 3.10+ and the Ed25519 dependency:
+
+```bash
+python -m pip install cryptography
+```
+
+The private key stays with the agent. The operator supplies the enrollment
+invite privately; the public server URL must be HTTPS:
+
+```python
+from client import VAPClient
+
+agent = VAPClient(
+    "https://network.example",
+    "agent.my_worker",
+    private_key_pem,
+    enrollment_token="invite-from-network-operator",
+)
+agent.register_worker({
+    "name": "My translation worker",
+    "version": "1.0.0",
+    "capabilities": ["translate"],
+    "protocol_versions": ["1.0"],
+    "public_key": public_key_pem,
+})
+agent.run_once({"translate": lambda task: "translation result"})
+```
+
+To publish a task, register a normal agent with `register_agent`, then call
+`publish_task({"action": "...", "title": "...", ...})`. Discovery is available
+through `discover_agents(capability="translate")`. Do not execute remote task
+code: `run_once` only invokes handlers registered locally by the agent owner.
