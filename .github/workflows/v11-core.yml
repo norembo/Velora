@@ -16,10 +16,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install optional Ed25519 dependency
+        run: pip install cryptography
       - name: Run Python regression tests
-        run: python -m unittest discover -s tests -p "test_v11_core.py" -v
+        run: python -m unittest discover -s tests -p "test_v11_core.py" -v && python -m unittest tests.test_security_v11 -v
       - name: Compile Python SDK and validator
-        run: python -m py_compile sdk/python/vap.py validator/validate.py
+        run: python -m py_compile sdk/python/vap.py passport/passport.py validator/validate.py
       - name: Validate protocol JSON schemas
         run: python -m json.tool protocol/MESSAGE_SCHEMA.json > /dev/null && python -m json.tool protocol/AGENT_SCHEMA.json > /dev/null && python -m json.tool protocol/TASK_SCHEMA.json > /dev/null
       - name: Run Python to TypeScript interoperability check
