@@ -137,3 +137,48 @@ def batch_messages(messages: list[Dict[str, Any]], max_items: int = 100) -> list
     if any(not isinstance(item, dict) for item in messages):
         raise TypeError("each batched message must be a JSON object")
     return [messages[i:i + max_items] for i in range(0, len(messages), max_items)]
+
+
+SUPPORTED_ENCODINGS = ("json", "velora-compact-v1")
+
+
+def negotiate_encoding(local_capabilities: list[str], peer_capabilities: list[str]) -> str:
+    """Choose a mutually supported payload encoding; safely fall back to JSON."""
+    if not isinstance(local_capabilities, list) or not isinstance(peer_capabilities, list):
+        raise TypeError("capabilities must be lists")
+    common = set(local_capabilities).intersection(peer_capabilities)
+    return "velora-compact-v1" if "velora-compact-v1" in common else "json"
+
+
+def encode_for_peer(payload: Dict[str, Any], peer_capabilities: list[str],
+                    min_savings_bytes: int = 8) -> Dict[str, Any]:
+    """Encode an unsigned application payload only when peer support and size win.
+
+    The returned encoding label is transport metadata. Never pass a signed VAP
+    envelope here: callers must preserve signatures over the original envelope.
+    """
+    if not isinstance(payload, dict):
+        raise TypeError("payload must be a JSON object")
+    if min_savings_bytes < 0:
+        raise ValueError("min_savings_bytes cannot be negative")
+    standard = canonical_json(payload)
+    if "velora-compact-v1" not in peer_capabilities:
+        return {"encoding": "json", "data": standard}
+    compact = encode_compact(payload)
+    if len(standard) - len(compact) < min_savings_bytes:
+        return {"encoding": "json", "data": standard}
+    return {"encoding": "velora-compact-v1", "data": compact}
+
+
+def decode_from_transport(encoding: str, data: bytes | str) -> Dict[str, Any]:
+    """Decode a payload using its negotiated transport encoding."""
+    if encoding == "json":
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
+        value = json.loads(data)
+        if not isinstance(value, dict):
+            raise ValueError("JSON payload must be an object")
+        return value
+    if encoding == "velora-compact-v1":
+        return decode_compact(data)
+    raise ValueError("unsupported payload encoding")
