@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """VAP 1.0 Python SDK: validacija, agentai, registras, in-memory bus,
 užduočių lifecycle, HMAC parašai, replay apsauga. Be išorinių priklausomybių."""
-import hashlib, hmac, json, re, secrets, time, uuid
+import hashlib, hmac, json, math, re, secrets, time
 from datetime import datetime, timezone
 
 CANONICAL_TYPES = {
@@ -73,8 +73,15 @@ def validate(msg, warnings=None):
             errors.append("needs_human_approval: payment.confirm be žmogaus patvirtinimo")
     if msg.get("priority") not in (None,"low","normal","high","urgent"):
         errors.append("blogas priority")
-    if msg.get("progress") is not None and not (0 <= msg["progress"] <= 100):
+    if msg.get("progress") is not None and (
+        isinstance(msg["progress"], bool) or
+        not isinstance(msg["progress"], (int, float)) or
+        not math.isfinite(msg["progress"]) or
+        not (0 <= msg["progress"] <= 100)
+    ):
         errors.append("progress turi būti 0-100")
+    if t == "result.verify" and not isinstance(msg.get("verified"), bool):
+        errors.append("result.verify reikia boolean verified")
     return errors
 
 def validate_agent(agent):
@@ -179,6 +186,14 @@ class TaskBoard:
             raise ValueError(f"invalid_input: {msg['type']} iš būsenos {current}")
         record = self.tasks.setdefault(tid, dict(task))
         record.update({k:v for k,v in task.items() if v is not None})
+        if msg["type"] == "task.progress":
+            progress = msg.get("progress")
+            previous = record.get("progress", 0)
+            if progress is None:
+                raise ValueError("task.progress reikia progress")
+            if progress < previous:
+                raise ValueError("invalid_input: progress negali mažėti")
+            record["progress"] = progress
         next_status = allowed[current]
         if msg["type"] == "result.verify" and (msg.get("verified") is False):
             next_status = "verification_failed"
