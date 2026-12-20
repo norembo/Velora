@@ -61,5 +61,33 @@ class TokenSaverTests(unittest.TestCase):
             batch_messages([], 0)
 
 
+    def test_negotiation_requires_both_peers(self):
+        from token_saver import negotiate_encoding
+        self.assertEqual(negotiate_encoding(["json", "velora-compact-v1"], ["json"]), "json")
+        self.assertEqual(negotiate_encoding(["json", "velora-compact-v1"], ["velora-compact-v1"]), "velora-compact-v1")
+
+    def test_encode_for_peer_falls_back_when_not_smaller(self):
+        from token_saver import encode_for_peer, decode_from_transport
+        payload = {"x": 1}
+        packet = encode_for_peer(payload, ["velora-compact-v1"], min_savings_bytes=8)
+        self.assertEqual(packet["encoding"], "json")
+        self.assertEqual(decode_from_transport(packet["encoding"], packet["data"]), payload)
+
+    def test_encode_for_peer_uses_compact_only_when_it_saves(self):
+        from token_saver import encode_for_peer, decode_from_transport
+        payload = {"protocol": "VAP", "type": "task.publish", "message_id": "m-1",
+                   "from": "agent.worker", "to": "agent.coordinator",
+                   "timestamp": "2026-12-20T12:00:00Z", "nonce": "nonce-123",
+                   "body": {"description": "Review deployment", "priority": "high"}}
+        packet = encode_for_peer(payload, ["velora-compact-v1"], min_savings_bytes=1)
+        self.assertEqual(packet["encoding"], "velora-compact-v1")
+        self.assertEqual(decode_from_transport(packet["encoding"], packet["data"]), payload)
+
+    def test_decode_rejects_unknown_encoding(self):
+        from token_saver import decode_from_transport
+        with self.assertRaises(ValueError):
+            decode_from_transport("made-up", b"{}")
+
+
 if __name__ == "__main__":
     unittest.main()
