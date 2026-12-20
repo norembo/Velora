@@ -26,6 +26,21 @@ class V11CoreTests(unittest.TestCase):
                    payment={"amount": 1, "currency": "EUR", "human_approved": False})
         self.assertTrue(any("needs_human_approval" in e for e in validate(msg)))
 
+    def test_progress_cannot_move_backwards(self):
+        board = TaskBoard()
+        task = {"id": "t-progress", "action": "test"}
+        board.apply(make("task.publish", "agent.a", "agent.b", task=task))
+        board.apply(make("task.accept", "agent.b", "agent.a", task=task))
+        board.apply(make("task.start", "agent.b", "agent.a", task=task))
+        board.apply(make("task.progress", "agent.b", "agent.a", task=task, progress=60))
+        with self.assertRaisesRegex(ValueError, "progress negali mažėti"):
+            board.apply(make("task.progress", "agent.b", "agent.a", task=task, progress=20))
+
+    def test_result_verify_requires_boolean(self):
+        msg = make("result.verify", "agent.a", "agent.b",
+                   task={"id": "t-verify", "action": "test"}, verified="no")
+        self.assertTrue(any("boolean verified" in e for e in validate(msg)))
+
     def test_task_verification_failure_is_recorded(self):
         board = TaskBoard()
         task = {"id": "t-1", "action": "test"}
