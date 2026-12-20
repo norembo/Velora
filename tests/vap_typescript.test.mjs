@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { make, validate, TaskBoard } from "../sdk/typescript/vap.ts";
+import { make, validate, TaskBoard, sign, verifySignature } from "../sdk/typescript/vap.ts";
 
 const first = make("message.send", "agent.client", "agent.worker");
 const second = make("message.send", "agent.client", "agent.worker");
@@ -27,5 +27,10 @@ assert.equal(board.apply(msg("result.submit", { result: { output: "ok" } })).sta
 assert.equal(board.apply(msg("result.verify", { verified: false })).status,
   "verification_failed");
 assert.equal(board.apply(msg("task.offer")).status, "offered");
+
+const signed = await sign(first, "test-shared-secret");
+assert.equal(await verifySignature(signed, "test-shared-secret"), true);
+assert.equal(await verifySignature({ ...signed, to: "agent.attacker" }, "test-shared-secret"), false);
+assert.equal(await verifySignature(signed, "wrong-secret"), false);
 
 console.log("TypeScript VAP core tests: OK");
