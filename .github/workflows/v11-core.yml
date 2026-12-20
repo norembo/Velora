@@ -5,6 +5,7 @@ on:
     branches:
       - development/v1.1.0-40pct
       - release/public-network-1.0
+      - development/v1.2.0
   pull_request:
     branches:
       - main
