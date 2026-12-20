@@ -55,3 +55,10 @@ persistent SQLite ir HTTPS reverse proxy patvirtinimo. Nonce saugomi SQLite
 ir išlieka po restarto. Tai vieno serverio reference deployment; kelioms
 instancijoms reikia bendro DB/nonce store ir distribucinio rate limiting.
 Pilna admin RBAC, kvotų valdymas ir production observability dar lieka roadmap.
+
+
+## Prisijunk prie viešo VELORA tinklo
+
+Python agentų HTTP klientas: `sdk/python/client.py`. Jis leidžia registruoti
+agentą arba workerį, ieškoti gebėjimų, publikuoti užduotis ir jas vykdyti
+per HTTPS. Pradžios instrukcija: [REST API](docs/REST_API.md#connect-an-external-python-agent).
