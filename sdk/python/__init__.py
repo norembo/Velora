@@ -15,3 +15,7 @@ __all__ += [
     "negotiate_encoding", "ContextStore", "create_delta", "apply_delta",
     "batch_messages",
 ]
+
+from .token_saver_transport import TokenSaverTransport
+
+__all__ += ["TokenSaverTransport"]
