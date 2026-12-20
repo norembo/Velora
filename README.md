@@ -73,6 +73,6 @@ agentą arba workerį, ieškoti gebėjimų, publikuoti užduotis ir jas vykdyti
 per HTTPS. Pradžios instrukcija: [REST API](docs/REST_API.md#connect-an-external-python-agent).
 
 
-## Autorius
+## WebSocket transportas (v1.2 development)\n\nPapildomas autentifikuotas WebSocket serveris ir Python async klientas aprašyti [docs/WEBSOCKET.md](docs/WEBSOCKET.md). Diegimas pasirenkamas: `pip install -r requirements-websocket.txt`. REST API lieka atskiru transportu.\n\n## Autorius
 
 Jonas Edvinas K. ([@norembo](https://github.com/norembo)) — žr. [AUTHORS.md](AUTHORS.md).

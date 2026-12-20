@@ -25,7 +25,7 @@
 - [x] Worker Ed25519 request authentication, nonce replay checks and lease ownership enforcement
 - [x] Persistent SQLite default for REST server; task retry/timeout policy validation
 - [x] External Python HTTP client: secure enrollment, discovery, task publish/claim/complete
-- [ ] WebSocket transportas
+- [x] Atskiras WebSocket transporto reference serveris (v1.2 development branch)
 - [x] Remote agent integration test: register → discover → publish → claim → complete
 - [ ] Pilnas compliance testų rinkinys trečiosioms šalims
 

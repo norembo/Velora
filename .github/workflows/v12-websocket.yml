@@ -1,0 +1,24 @@
+name: VAP v1.2 WebSocket checks
+
+on:
+  push:
+    branches:
+      - development/v1.2.0-websocket
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  websocket:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install WebSocket dependencies
+        run: pip install -r requirements-websocket.txt
+      - name: Run WebSocket authentication tests
+        run: python -m unittest discover -s tests -p "test_websocket.py" -v
+      - name: Compile WebSocket server and client
+        run: python -m py_compile server/websocket.py sdk/python/websocket_client.py
