@@ -15,6 +15,12 @@ class TokenSaverTests(unittest.TestCase):
                  "body": {"description": "hello", "custom_field": [1, True, None]}}
         self.assertEqual(decode_compact(encode_compact(value)), value)
 
+    def test_round_trip_short_alias_and_escape_keys(self):
+        value = {"protocol": "VAP", "p": "literal-short-key",
+                 "~custom": "literal-tilde-key",
+                 "body": {"t": "literal-type-alias", "custom": 1}}
+        self.assertEqual(decode_compact(encode_compact(value)), value)
+
     def test_deterministic_encoding(self):
         a = {"to": "b", "from": "a", "type": "message.send"}
         b = {"type": "message.send", "from": "a", "to": "b"}
