@@ -11,9 +11,10 @@ python server/rest.py
 ```
 
 Defaults: `127.0.0.1:8787`. Configure with `VELORA_HOST`, `VELORA_PORT` and
-`VELORA_DB_PATH` (default `:memory:`; use a file path for persistence). SQLite
-uses WAL mode, full synchronous writes, migrations and transactional task
-claiming. A repository interface keeps a future PostgreSQL adapter separate
+`VELORA_DB_PATH` (default `data/velora.sqlite3`). The server creates the
+parent directory when needed. SQLite uses WAL mode, full synchronous writes,
+migrations and transactional task claiming. Tests may explicitly use
+`:memory:`. A repository interface keeps a future PostgreSQL adapter separate
 from business logic.
 
 For signed-message enforcement:
@@ -26,7 +27,11 @@ VELORA_REQUIRE_SIGNATURES=1 python server/rest.py
 In enforcement mode, `POST /v1/messages` requires a valid Ed25519-signed VAP
 message. `POST /v1/tasks` additionally requires a signed `task.publish`
 message in the `message` property, and the signed task must exactly match the
-published task. Agent public keys are registered in the agent record.
+published task. Agent public keys are registered in the agent record. Worker claim, heartbeat,
+completion and failure calls additionally require short-lived Ed25519
+envelopes signed by the worker key registered in its agent record. Signatures
+bind operation names and relevant request fields; nonces are replay-checked
+within the running server process.
 
 **Bootstrap warning:** this reference server does not yet implement administrator
 authentication or proof-of-possession for initial agent registration. Do not
@@ -105,6 +110,8 @@ worker.run_once()
   not implemented.
 - Lease recovery is exposed by `SQLiteStore.recover_expired()` and should be
   scheduled by the deployment process.
-- No admin enrollment/authentication endpoint yet.
+- No admin enrollment/authentication or proof-of-possession flow for initial agent registration yet. Worker public-key enrollment must use a trusted private channel; do not expose registration publicly.
+- Worker replay protection is process-local; distributed deployments need shared nonce storage.
+- Execution timeouts are checked when a worker submits completion/failure; they cannot forcibly stop arbitrary local handler code.
 - No production-grade TLS, quotas, distributed rate limiting or durable queue.
 - Payments/escrow are deliberately not implemented by this API.
