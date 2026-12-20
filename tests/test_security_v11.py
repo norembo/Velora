@@ -2,7 +2,7 @@ import os, sys, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "passport"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "sdk", "python"))
 from passport import Ledger, analyze_collusion, reputation
-from vap import sign_ed25519, verify_ed25519
+from vap import sign_ed25519, verify_ed25519, make_agent_registration
 
 class TestAntiCollusion(unittest.TestCase):
     def test_mutual_pair_flagged_and_discounted(self):
@@ -44,6 +44,15 @@ class TestEd25519(unittest.TestCase):
         signed = sign_ed25519({"protocol":"VAP","type":"message.send",
             "from":"agent.a","to":"agent.b"}, self.private_pem)
         self.assertTrue(verify_ed25519(signed, self.public_pem))
+
+    def test_agent_registration_helper_signs_identity(self):
+        agent = {"id":"agent.sdk_test","name":"SDK test","version":"1",
+                 "capabilities":["text"],"protocol_versions":["1.0"],
+                 "public_key":self.public_pem}
+        proof = make_agent_registration(agent, self.private_pem)
+        self.assertEqual(proof["type"], "agent.register")
+        self.assertEqual(proof["agent"], agent)
+        self.assertTrue(verify_ed25519(proof, self.public_pem))
 
     def test_tampering_fails(self):
         signed = sign_ed25519({"protocol":"VAP","type":"message.send",
