@@ -1,0 +1,18 @@
+name: Token Saver
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/token-saver-v1]
+jobs:
+  token-saver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test Token Saver
+        run: python -m unittest discover -s tests -p 'test_token_saver.py' -v
+      - name: Compile
+        run: python -m py_compile sdk/python/token_saver.py tests/test_token_saver.py
