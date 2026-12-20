@@ -94,6 +94,10 @@ class TestBusEnforcement(unittest.TestCase):
 
     def test_suspended_sender_rejected(self):
         self.registry.revoke_key("agent.sender")
+        with self.assertRaisesRegex(ValueError, "agent_suspended"):
+            self.registry.register({"id":"agent.sender","name":"Sender","version":"1",
+                "capabilities":[],"protocol_versions":["1.0"],
+                "public_key":self.public_pem,"status":"active"})
         msg = sign_ed25519(self.make("message.send","agent.sender","agent.receiver"),
                            self.private_pem)
         with self.assertRaisesRegex(ValueError, "sender is not active"):
