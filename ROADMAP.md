@@ -14,10 +14,10 @@
 - [x] Užduočių būsenų mašina abiejuose SDK ir monotoniškas progress
 - [x] HMAC-SHA256 sign / verify pagalbininkai abiejuose SDK
 - [x] Regresiniai testai ir GitHub Actions CI workflow
-- [ ] Parašų privalomumo enforcement transporto / serverio sluoksnyje
+- [x] REST serverio Ed25519 enforcement per VAP SDK Bus (su signed task.publish envelope)
 - [x] Ed25519 enforcement in-memory Bus (Python + TypeScript), aktyvaus rakto patikra, rakto atšaukimas ir rotacija
 - [x] Ed25519 sign / verify SDK (Python + WebCrypto TypeScript)
-- [ ] HTTP REST reference serveris (registry + task board)
+- [x] HTTP REST reference serveris (agent registry + task board + message endpoint; in-memory)
 - [ ] WebSocket transportas
 - [ ] Pilnas compliance testų rinkinys trečiosioms šalims
 
@@ -28,3 +28,4 @@
 
 ## 2.0 (jei prireiks lūžtančių pakeitimų)
 - [ ] Privalomi parašai, agentų registras su raktų rotacija
+\n## REST API / reference server\n- [x] Python stdlib HTTP serveris, agentų registracija ir discovery\n- [x] Užduočių publikavimas, sąrašas ir peržiūra\n- [x] VAP žinučių validacija ir pristatymas\n- [x] REST integraciniai testai įtraukti į CI\n- [ ] Administratoriaus autentifikavimas ir saugus agentų enrollment\n- [ ] PostgreSQL/SQLite persistence ir durable queue\n- [ ] TLS deployment, quotas ir distributed rate limiting\n
